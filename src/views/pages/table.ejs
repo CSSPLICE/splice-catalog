@@ -1,4 +1,5 @@
 <!-- TABLE FILE LOADED -->
+<% if (user && isAdmin) { %><div class="catalog-table-scroll" role="region" aria-label="Catalog records, scroll horizontally on small screens" tabindex="0"><% } %>
 <table class="table table-striped">
     <%
         const truncateWords = (s, n = 20) => {
@@ -9,6 +10,9 @@
     %>
     <thead>
         <tr>
+            <% if (user && isAdmin) { %>
+                <th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select current page for deletion" disabled></th>
+            <% } %>
             <th scope="col">#</th>
             <th scope="col">Exercise Title</th>
             <th scope="col">Features</th>
@@ -34,6 +38,9 @@
                     const keywordsArr = Array.isArray(SLCItem.keywords) ? SLCItem.keywords : [];
                 %>
             <tr>
+                <% if (user && isAdmin) { %>
+                    <td class="catalog-selection-cell"><input type="checkbox" class="form-check-input catalog-select-record" data-record-id="<%= SLCItem.id %>" aria-label="Select <%= SLCItem.title %> for deletion" disabled></td>
+                <% } %>
                 <td><%= index + 1 %></td> 
                 <td scope="row">
                     <a href="/catalog/item/<%= encodeURIComponent(SLCItem.id) %>" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="<%= encodeURIComponent(SLCItem.persistentID) %>" style="text-decoration: underline; color: #0000EE;"><%= SLCItem.title %></a>
@@ -68,6 +75,7 @@
     <% } %>
     </tbody>
 </table>
+<% if (user && isAdmin) { %></div><% } %>
 <% if (user && isAdmin) { %>
     <template id="catalogRowActionsTemplate">
         <%- include('../partials/catalog-row-actions', { item: { id: '', title: '', persistentID: '' }, actionId: '' }) %>

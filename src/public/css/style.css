@@ -580,3 +580,97 @@ html {
   color: #172331;
   overflow-wrap: anywhere;
 }
+
+/* Administrative additions use the existing Bootstrap controls and catalog palette. */
+.catalog-results-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.catalog-selection-total {
+  margin-left: auto;
+  color: #343a40;
+}
+.catalog-trash-icon {
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  margin-right: 0.3em;
+}
+.catalog-delete-selection {
+  color: #212529;
+}
+.catalog-delete-selection hr {
+  margin: 1.5rem 0 1rem;
+}
+.catalog-delete-selection .catalog-select-matching-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-left: 0;
+}
+.catalog-delete-selection .form-check-input {
+  flex: 0 0 auto;
+}
+.catalog-delete-selection .catalog-across-pages {
+  margin: 0.3rem 0 0.5rem 1.5rem;
+}
+.search-sidebar .catalog-delete-selection button {
+  margin: 0;
+  background: transparent;
+  color: #495057;
+  border: 1px solid #adb5bd;
+  font-weight: 400;
+}
+.search-sidebar .catalog-delete-selection button:hover:not(:disabled) {
+  background: #e9ecef;
+  color: #212529;
+}
+.catalog-selection-cell {
+  width: 2rem;
+  text-align: center;
+}
+.catalog-selection-cell .form-check-input {
+  cursor: pointer;
+}
+.catalog-admin .table > tbody > tr.catalog-row-selected > * {
+  --bs-table-accent-bg: #eaf2ff;
+  background-color: #eaf2ff;
+}
+.catalog-admin .search-sidebar {
+  flex-shrink: 0;
+}
+.catalog-admin #catalogBulkDelete + .dropdown-menu {
+  width: min(34rem, calc(100vw - 2rem));
+  min-width: 0;
+  max-width: min(34rem, calc(100vw - 2rem));
+}
+.catalog-admin #catalogBulkDelete + .dropdown-menu .dropdown-item {
+  white-space: normal;
+}
+@media (max-width: 768px) {
+  .catalog-admin .search-sidebar-layout {
+    padding: 0 1rem;
+    gap: 1.25rem;
+  }
+  .catalog-admin .search-sidebar {
+    width: 100%;
+  }
+  .catalog-admin .catalog-table-scroll {
+    position: relative;
+    overflow-x: auto;
+  }
+  .catalog-admin .catalog-table-scroll .table {
+    min-width: 760px;
+  }
+  .catalog-admin .catalog-selection-total {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}

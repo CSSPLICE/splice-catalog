@@ -55,4 +55,20 @@
 
     <input type="hidden" name="query" value="<%= typeof query !== 'undefined' ? query : '' %>">
   </form>
+  <% if (user && isAdmin && !(typeof previewOnly !== 'undefined' && previewOnly)) { %>
+    <section class="catalog-delete-selection" aria-labelledby="catalogDeleteSelectionHeading">
+      <hr>
+      <h2 id="catalogDeleteSelectionHeading"><svg class="catalog-trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg> Delete Records</h2>
+      <p class="text-muted mb-3">Select records for deletion.</p>
+      <label class="catalog-select-matching-label">
+        <input type="checkbox" id="catalogSelectMatching" class="form-check-input" aria-describedby="catalogMatchingExplanation" disabled>
+        <span>Select all matching records<span id="catalogMatchingCount"></span></span>
+      </label>
+      <p class="small text-muted catalog-across-pages">Across all pages.</p>
+      <p class="small text-muted" id="catalogMatchingExplanation" role="status">Loading matching records…</p>
+      <button type="button" id="catalogVerifyMatching" class="btn btn-outline-secondary btn-sm" hidden>Verify matching records</button>
+      <p class="fw-semibold mt-3 mb-2" id="catalogBulkSidebarCount">0 records selected for deletion</p>
+      <button type="button" id="catalogClearSelection" class="btn btn-outline-secondary" disabled>Clear selection</button>
+    </section>
+  <% } %>
 </aside>

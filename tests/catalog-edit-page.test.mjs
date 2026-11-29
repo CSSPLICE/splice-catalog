@@ -736,8 +736,8 @@ test(
           await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('of 1'));
           assert.equal(await page.evaluate(() => window.catalogXSS), undefined);
           assert.equal(await page.$('main img'), null);
-          assert.equal(await page.$eval('tbody td:nth-child(2) a', (link) => link.textContent), text);
-          assert.equal(await page.$('tbody td:nth-child(5) a'), null);
+          assert.equal(await page.$eval('tbody td:nth-child(3) a', (link) => link.textContent), text);
+          assert.equal(await page.$('tbody td:nth-child(6) a'), null);
           await page.click('tbody .feature-link');
           assert.equal(
             await page.$$eval(

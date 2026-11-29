@@ -35,15 +35,26 @@ export class MeilisearchService {
     try {
       const task = await this.index.deleteDocument(id);
       console.log(`Meilisearch: Deletion task submitted for ID ${id}. Task ID: ${task.taskUid}`);
-      if (waitForCompletion) {
-        const completed = await this.client.tasks.waitForTask(task.taskUid, { timeout: 10000, interval: 100 });
-        if (completed.status !== 'succeeded') throw new Error('Meilisearch deletion task did not succeed');
-      }
+      if (waitForCompletion) await this.confirmDeletion(task.taskUid);
       return task;
     } catch (error) {
       console.error('Meilisearch: Error deleting document:', error);
       throw error;
     }
+  }
+
+  async deleteDocuments(ids: number[], waitForCompletion = false) {
+    if (!ids.length || ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+      throw new Error('Explicit positive numeric document IDs are required.');
+    }
+    const task = await this.index.deleteDocuments([...new Set(ids)]);
+    if (waitForCompletion) await this.confirmDeletion(task.taskUid);
+    return task;
+  }
+
+  private async confirmDeletion(taskUid: number) {
+    const completed = await this.client.tasks.waitForTask(taskUid, { timeout: 10000, interval: 100 });
+    if (completed.status !== 'succeeded') throw new Error('Meilisearch deletion task did not succeed');
   }
 
   async deleteItem(id: number) {
@@ -70,6 +81,76 @@ export class MeilisearchService {
       console.error('Meilisearch: Error performing search:', error);
       throw error;
     }
+  }
+
+  /** Read-only verification for destructive-scope resolution. Normal public search keeps its existing API.
+   * Finite pagination provides totalHits, but that total is itself capped by maxTotalHits.
+   * Documents pagination audits index coverage; it is not used to bypass the search ceiling.
+   */
+  async searchScope(query: string, databaseCount: number) {
+    const taskQuery = { indexUids: ['catalog'], limit: 1 };
+    const before = await this.client.tasks.getTasks(taskQuery);
+    const settings = await this.index.getSettings();
+    const response = await this.index.search(query, { page: 1, hitsPerPage: 1000, matchingStrategy: 'all' });
+    const reasons: string[] = [];
+    const ceiling = settings.pagination?.maxTotalHits;
+    if (
+      !Number.isSafeInteger(ceiling) ||
+      !ceiling ||
+      ceiling < 1 ||
+      !Number.isSafeInteger(response.totalHits) ||
+      response.totalHits < 0 ||
+      response.totalHits >= Math.min(ceiling, 1000) ||
+      response.hits.length !== response.totalHits
+    ) {
+      reasons.push('Search completeness cannot be established below the result ceiling.');
+    }
+    if (settings.distinctAttribute) reasons.push('A distinct search attribute can omit matching records.');
+    // A search can return HTTP 200 after its time budget expires. null uses Meilisearch's 1500 ms default.
+    const cutoff = settings.searchCutoffMs ?? 1500;
+    if (
+      !Number.isSafeInteger(response.processingTimeMs) ||
+      response.processingTimeMs < 0 ||
+      !Number.isSafeInteger(cutoff) ||
+      cutoff < 1 ||
+      response.processingTimeMs >= cutoff
+    ) {
+      reasons.push('Search timing does not establish completion before its cutoff.');
+    }
+    const documents: Record<string, unknown>[] = [];
+    if (!reasons.length) {
+      // Bound the audit to the database snapshot. A different index size already proves a discrepancy.
+      do {
+        const page = await this.index.getDocuments({ offset: documents.length, limit: 1000 });
+        if (
+          page.total !== databaseCount ||
+          (!page.results.length && documents.length < page.total) ||
+          documents.length + page.results.length > page.total
+        ) {
+          reasons.push('The index document collection does not match the database snapshot.');
+          break;
+        }
+        documents.push(...page.results);
+      } while (documents.length < databaseCount);
+    }
+    const active = await this.client.tasks.getTasks({ ...taskQuery, statuses: ['enqueued', 'processing'] });
+    const after = await this.client.tasks.getTasks(taskQuery);
+    const latest = (tasks: typeof before) => tasks.results[0];
+    if (
+      latest(before)?.uid !== latest(after)?.uid ||
+      latest(before)?.status !== latest(after)?.status ||
+      (latest(after) && latest(after)?.status !== 'succeeded') ||
+      active.results.length
+    ) {
+      reasons.push('Index tasks are pending, unsuccessful, or changed during verification.');
+    }
+    return {
+      hits: response.hits,
+      documents,
+      searchableAttributes: settings.searchableAttributes,
+      complete: reasons.length === 0,
+      reasons,
+    };
   }
 
   async setupSettings() {

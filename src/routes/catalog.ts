@@ -58,6 +58,16 @@ router.get(
 router.post('/item/:id/update', checkRole(roles.admin), requireCatalogMutation('Update'), (req, res) =>
   catalogController.updateCatalogItem(req, res),
 );
+router.use('/bulk-delete', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+router.post('/bulk-delete/preview', checkRole(roles.admin), requireCatalogMutation('Deletion'), (req, res) =>
+  catalogController.previewBulkDeletion(req, res),
+);
+router.post('/bulk-delete/execute', checkRole(roles.admin), requireCatalogMutation('Deletion'), (req, res) =>
+  catalogController.executeBulkDeletion(req, res),
+);
 router.post('/:id', checkRole(roles.admin), requireCatalogMutation('Deletion'), (req, res) =>
   catalogController.deleteCatalogItem(req, res),
 );

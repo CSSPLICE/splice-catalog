@@ -5,8 +5,8 @@ document.addEventListener('DOMContentLoaded', function () {
   let allItems = Array.isArray(catalogData.items) ? catalogData.items : [];
   window.allItems = allItems;
   window.filterSections = Array.isArray(catalogData.filterSections) ? catalogData.filterSections : [];
+  const initialFilterParams = new URLSearchParams(window.location.search);
   let activeKeyword = null;
-  const ontologyDescendantsByLabel = new Map();
 
   function parseKeywords(raw) {
     if (!raw) return [];
@@ -55,9 +55,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function getSelectedFilterValues() {
     return (window.filterSections || []).reduce((acc, section) => {
-      acc[section.key] = Array.from(document.querySelectorAll(`[data-filter-option="${section.key}"]:checked`)).map(
-        (cb) => cb.value,
-      );
+      const options = Array.from(document.querySelectorAll(`[data-filter-option="${section.key}"]`));
+      const initial = catalogData.selectedFilters?.[section.key] || initialFilterParams.getAll(section.key);
+      // Keep URL criteria that have no rendered option, including keywords while their tree loads.
+      // An unchecked rendered option is intentionally removed from the criteria.
+      acc[section.key] = [
+        ...new Set([
+          ...options.filter((cb) => cb.checked).map((cb) => cb.value),
+          ...initial.filter((value) => !options.some((cb) => cb.value === value)),
+        ]),
+      ];
       return acc;
     }, {});
   }
@@ -76,29 +83,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (optionsContainer) {
       optionsContainer.style.display = isExpanded ? '' : 'none';
     }
-  }
-
-  function collectOntologyLabels(node) {
-    const labels = [node.label];
-    (node.children || []).forEach((child) => {
-      labels.push(...collectOntologyLabels(child));
-    });
-    return labels;
-  }
-
-  function indexOntologyNode(node) {
-    ontologyDescendantsByLabel.set(node.label, collectOntologyLabels(node));
-    (node.children || []).forEach(indexOntologyNode);
-  }
-
-  function getFilterMatchValues(section, selectedValues) {
-    if (section.key !== 'keywords') return selectedValues;
-
-    return [
-      ...new Set(
-        selectedValues.flatMap((selectedValue) => ontologyDescendantsByLabel.get(selectedValue) || [selectedValue]),
-      ),
-    ];
   }
 
   function renderOntologyNodes(nodes, selectedValues) {
@@ -133,10 +117,6 @@ document.addEventListener('DOMContentLoaded', function () {
       checkbox.name = 'keywords';
       checkbox.value = node.label;
       checkbox.checked = selectedValues.has(node.label);
-      checkbox.addEventListener('change', function () {
-        if (this.checked) setFilterSectionExpanded('keywords', true);
-        updateResults();
-      });
 
       label.appendChild(checkbox);
       label.appendChild(document.createTextNode(node.label));
@@ -175,7 +155,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
       const data = await response.json();
       const tree = data.tree || [];
-      tree.forEach(indexOntologyNode);
 
       treeContainers.forEach((container) => {
         const selectedValues = new Set(JSON.parse(container.dataset.selectedValues || '[]'));
@@ -201,7 +180,6 @@ document.addEventListener('DOMContentLoaded', function () {
   let searchResults = [...allItems];
 
   const form = document.getElementById('filterForm');
-  const checkboxes = form.querySelectorAll('input[type="checkbox"]');
   const tableBody = document.querySelector('.table-group-divider');
   const rowActionsTemplate = document.getElementById('catalogRowActionsTemplate');
   const paginationContainer = document.querySelector('.pagination');
@@ -213,8 +191,626 @@ document.addEventListener('DOMContentLoaded', function () {
   let pendingDeletion = null;
   let deleteOpener = null;
   let deletionFeedback = null;
+  const bulkEnabled = Boolean(document.getElementById('catalogBulkDelete'));
+  const selectedRecordIds = new Set();
+  let searchLoading = true;
+  let previewLoading = false;
+  let recoveryLoading = false;
+  let refreshingCatalog = false;
+  let requiresRefresh = false;
+  let scopeComplete = false;
+  let scopeExplanation = 'Loading matching records…';
+  let acceptedCriteria = null;
+  let acceptedCriteriaKey = '';
+  let observedCriteriaKey = '';
+  let selectionRevision = 0;
+  let previewRevision = 0;
+  let previewAbort = null;
+  let cachedPreview = null;
+  let matchingVerification = null;
+  let confirmationTimer = null;
+  let verificationTimer = null;
+  let searchRecovery = null;
 
-  function showDeletionFeedback({ kind, message }) {
+  function numericRecordId(value) {
+    if (!/^\d+$/.test(String(value))) return null;
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+
+  function recordIds(items) {
+    return [...new Set(items.map((item) => numericRecordId(item.id)).filter((id) => id !== null))];
+  }
+
+  function sameIds(left, right) {
+    const set = new Set(left);
+    return set.size === right.length && right.every((id) => set.has(id));
+  }
+
+  function currentCriteria() {
+    return {
+      query: searchInput.value,
+      ...Object.fromEntries(Object.entries(getSelectedFilterValues()).filter(([, values]) => values.length)),
+      ...(activeKeyword ? { keyword: activeKeyword } : {}),
+    };
+  }
+
+  function criteriaKey() {
+    return JSON.stringify(currentCriteria());
+  }
+
+  function matchingCriteria() {
+    if (!acceptedCriteria) return currentCriteria();
+    return {
+      query: acceptedCriteria.query,
+      ...Object.fromEntries(Object.entries(acceptedCriteria.selectedFilters).filter(([, values]) => values.length)),
+      ...(acceptedCriteria.keyword ? { keyword: acceptedCriteria.keyword } : {}),
+    };
+  }
+
+  function busy() {
+    return (
+      searchLoading ||
+      previewLoading ||
+      deletionInProgress ||
+      recoveryLoading ||
+      refreshingCatalog ||
+      requiresRefresh ||
+      Boolean(searchRecovery)
+    );
+  }
+
+  function matchingIds() {
+    const ids = recordIds(currentItems);
+    if (acceptedCriteriaKey !== criteriaKey()) return null;
+    if (scopeComplete) return ids;
+    return matchingVerification &&
+      matchingVerification.expiresAt > Date.now() &&
+      matchingVerification.criteriaKey === criteriaKey() &&
+      sameIds(ids, matchingVerification.ids)
+      ? matchingVerification.ids
+      : null;
+  }
+
+  function invalidateBulkPreview() {
+    previewRevision++;
+    previewAbort?.abort();
+    previewLoading = false;
+    cachedPreview = null;
+    if (pendingDeletion?.kind === 'bulk' && !deletionInProgress) {
+      pendingDeletion = null;
+      deleteModal?.hide();
+    }
+    clearTimeout(confirmationTimer);
+  }
+
+  function observeCriteria() {
+    if (!bulkEnabled || observedCriteriaKey === criteriaKey()) return;
+    observedCriteriaKey = criteriaKey();
+    selectedRecordIds.clear();
+    selectionRevision++;
+    matchingVerification = null;
+    clearTimeout(verificationTimer);
+    scopeComplete = false;
+    invalidateBulkPreview();
+  }
+
+  function syncBulkControls() {
+    if (!bulkEnabled) return;
+    const unavailable = busy();
+    const pageIds = recordIds(currentItems.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE));
+    const matched = matchingIds();
+    const pageSelected = pageIds.filter((id) => selectedRecordIds.has(id)).length;
+    const pageCheckbox = document.getElementById('catalogSelectPage');
+    pageCheckbox.checked = pageIds.length > 0 && pageSelected === pageIds.length;
+    pageCheckbox.indeterminate = pageSelected > 0 && pageSelected < pageIds.length;
+    pageCheckbox.disabled = unavailable || !pageIds.length;
+    tableBody.querySelectorAll('.catalog-select-record').forEach((checkbox) => {
+      checkbox.checked = selectedRecordIds.has(numericRecordId(checkbox.dataset.recordId));
+      checkbox.disabled = unavailable;
+      checkbox.closest('tr').classList.toggle('catalog-row-selected', checkbox.checked);
+    });
+    tableBody.querySelectorAll('.catalog-row-delete').forEach((button) => {
+      button.disabled =
+        searchLoading ||
+        previewLoading ||
+        deletionInProgress ||
+        recoveryLoading ||
+        refreshingCatalog ||
+        requiresRefresh;
+    });
+    const all = document.getElementById('catalogSelectMatching');
+    const matchingSelected = matched?.filter((id) => selectedRecordIds.has(id)).length || 0;
+    all.checked = Boolean(matched?.length && matchingSelected === matched.length);
+    all.indeterminate = Boolean(matched && matchingSelected > 0 && matchingSelected < matched.length);
+    all.disabled = unavailable || !matched?.length;
+    document.getElementById('catalogMatchingCount').textContent = matched ? ` (${matched.length})` : '';
+    document.getElementById('catalogBulkSidebarCount').textContent =
+      `${selectedRecordIds.size} records selected for deletion`;
+    document.getElementById('catalogBulkToolbarCount').textContent = `${selectedRecordIds.size} selected for deletion`;
+    document.getElementById('catalogClearSelection').disabled = unavailable || selectedRecordIds.size === 0;
+    document.getElementById('catalogBulkDelete').disabled = unavailable;
+    document.querySelector('[data-bulk-scope="selected"]').textContent =
+      `Delete selected records (${selectedRecordIds.size})`;
+    document.querySelector('[data-bulk-scope="selected"]').disabled = unavailable || selectedRecordIds.size === 0;
+    document.querySelector('[data-bulk-scope="matching"]').textContent =
+      `Delete all records matching the current filter${matched ? ` (${matched.length})` : ''}`;
+    document.querySelector('[data-bulk-scope="matching"]').disabled = unavailable || !matched?.length;
+    document.querySelector('[data-bulk-scope="catalog"]').disabled = unavailable;
+    document.getElementById('catalogMatchingExplanation').textContent = searchLoading
+      ? 'Loading matching records…'
+      : previewLoading
+        ? 'Preparing a verified preview…'
+        : requiresRefresh
+          ? 'Refresh catalog results before requesting another deletion preview.'
+          : searchRecovery
+            ? 'Resolve the pending search cleanup before another bulk deletion.'
+            : matched
+              ? matched.length
+                ? 'Matching records are resolved across all pages.'
+                : 'No matching records.'
+              : scopeExplanation;
+    const verify = document.getElementById('catalogVerifyMatching');
+    verify.hidden = Boolean(matched) || searchLoading || requiresRefresh;
+    verify.disabled = unavailable;
+    document.getElementById('catalogBulkRefreshSection').hidden = !requiresRefresh;
+    const recoveryPanel = document.getElementById('catalogSearchRecovery');
+    recoveryPanel.hidden = !searchRecovery;
+    if (searchRecovery) {
+      document.getElementById('catalogSearchRecoverySummary').textContent =
+        `Search cleanup is pending for ${searchRecovery.ids.length} records. Database deletion will not be repeated.`;
+      const retry = document.getElementById('catalogRetrySearchCleanup');
+      retry.disabled = recoveryLoading || deletionInProgress || previewLoading;
+      retry.textContent = recoveryLoading ? 'Retrying search cleanup…' : 'Retry search cleanup';
+    }
+    syncBulkConfirmation();
+  }
+
+  function syncBulkConfirmation() {
+    if (pendingDeletion?.kind !== 'bulk') return;
+    const expired = pendingDeletion.expiresAt <= Date.now();
+    const changed =
+      pendingDeletion.criteriaKey !== criteriaKey() || pendingDeletion.selectionRevision !== selectionRevision;
+    const needsAcknowledgement = pendingDeletion.scope === 'catalog';
+    const acknowledged =
+      !needsAcknowledgement ||
+      document.getElementById('catalogBulkAcknowledgementInput').value === 'DELETE SLC ITEM CATALOG';
+    deleteConfirmButton.disabled = deletionInProgress || searchLoading || expired || changed || !acknowledged;
+    document.getElementById('catalogBulkConfirmationStatus').textContent = expired
+      ? 'This confirmation expired. Close it and request a new preview.'
+      : changed
+        ? 'The selection or criteria changed. Request a new preview.'
+        : '';
+  }
+
+  function selectionChanged() {
+    selectionRevision++;
+    invalidateBulkPreview();
+    syncBulkControls();
+  }
+
+  async function bulkRequest(operation, body, signal) {
+    const response = await fetch(`/catalog/bulk-delete/${operation}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-SPLICE-CSRF': '1' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    return { response, result: await response.json().catch(() => null) };
+  }
+
+  function previewError(response, result) {
+    const blockers = result?.blockers?.map((blocker) => blocker.id).filter((id) => numericRecordId(id) !== null) || [];
+    return (
+      (result?.message ||
+        (response.status === 401 || response.status === 403
+          ? 'Sign in as an administrator and reload the catalog before deleting records.'
+          : 'The deletion preview could not be verified. No records were deleted.')) +
+      (blockers.length
+        ? ` Records with validation history: ${blockers.slice(0, 8).join(', ')}${blockers.length > 8 ? '…' : ''}. No records were deleted.`
+        : '')
+    );
+  }
+
+  function verifiedPreview(result, scope) {
+    if (
+      !result?.success ||
+      result.scope !== scope ||
+      result.catalog !== 'SLC Item Catalog' ||
+      result.canExecute !== true ||
+      !Array.isArray(result.blockers) ||
+      result.blockers.length !== 0 ||
+      !Array.isArray(result.ids) ||
+      result.ids.some((id) => typeof id !== 'number' || numericRecordId(id) === null) ||
+      !result.ids.length ||
+      new Set(result.ids).size !== result.ids.length ||
+      result.count !== result.ids.length ||
+      typeof result.confirmationToken !== 'string' ||
+      !/^[\w-]{43}$/.test(result.confirmationToken) ||
+      !(Date.parse(result.expiresAt) > Date.now())
+    ) {
+      throw new Error('The server preview could not be verified. Refresh results and request a new preview.');
+    }
+    return {
+      scope,
+      ids: result.ids.map(Number),
+      count: result.count,
+      token: result.confirmationToken,
+      expiresAt: Date.parse(result.expiresAt),
+      criteria: result.criteria || (scope === 'selected' ? acceptedCriteria : null),
+      criteriaKey: criteriaKey(),
+      selectionRevision,
+    };
+  }
+
+  function openBulkConfirmation(preview) {
+    pendingDeletion = { ...preview, kind: 'bulk', selectionRevision };
+    deleteOpener = document.getElementById('catalogBulkDelete');
+    document.getElementById('catalogDeleteHeading').textContent = 'Delete catalog records?';
+    document.getElementById('catalogDeleteTitle').textContent =
+      `SLC Item Catalog — ${preview.count} ${preview.count === 1 ? 'record' : 'records'}`;
+    document.getElementById('catalogDeletePlatform').hidden = true;
+    document.getElementById('catalogBulkDetails').hidden = false;
+    document.getElementById('catalogBulkScopeSummary').textContent = {
+      selected: 'Delete the selected records.',
+      matching: 'Delete all records matching the current search and filters, across all pages.',
+      catalog: 'Delete all confirmed records in this catalog.',
+    }[preview.scope];
+    const summary = [];
+    if (preview.criteria?.query) summary.push(`Search: “${preview.criteria.query}”`);
+    (window.filterSections || []).forEach((field) => {
+      const values = preview.criteria?.selectedFilters?.[field.key];
+      if (values?.length) summary.push(`${field.label}: ${values.join(', ')}`);
+    });
+    if (preview.criteria?.keyword) summary.push(`Clicked keyword: ${preview.criteria.keyword}`);
+    document.getElementById('catalogBulkCriteria').textContent = summary.join(' · ');
+    document.getElementById('catalogBulkAcknowledgement').hidden = preview.scope !== 'catalog';
+    document.getElementById('catalogBulkAcknowledgementInput').value = '';
+    document.getElementById('catalogDeleteWarning').textContent =
+      'This permanently deletes these records from the catalog and search index. This action cannot be undone.';
+    document.getElementById('catalogDeleteButtonLabel').textContent =
+      `Delete ${preview.count} ${preview.count === 1 ? 'record' : 'records'}`;
+    clearTimeout(confirmationTimer);
+    confirmationTimer = setTimeout(syncBulkConfirmation, Math.max(1, preview.expiresAt - Date.now() + 1));
+    syncBulkConfirmation();
+    deleteModal.show();
+  }
+
+  async function requestBulkPreview(scope, verifyOnly = false) {
+    if (!bulkEnabled || busy() || deleteModalElement.classList.contains('show')) return;
+    const key = criteriaKey();
+    const ids = [...selectedRecordIds].sort((a, b) => a - b);
+    if ((scope === 'selected' && !ids.length) || (scope === 'matching' && !verifyOnly && !matchingIds()?.length))
+      return;
+    const requestKey = JSON.stringify({ scope, criteria: key, ids: scope === 'selected' ? ids : null });
+    const reusable =
+      cachedPreview?.requestKey === requestKey
+        ? cachedPreview
+        : matchingVerification?.requestKey === requestKey
+          ? matchingVerification
+          : null;
+    if (!verifyOnly && reusable?.expiresAt > Date.now()) {
+      openBulkConfirmation(reusable);
+      return;
+    }
+    previewLoading = true;
+    const revision = ++previewRevision;
+    previewAbort = new AbortController();
+    syncBulkControls();
+    try {
+      const { response, result } = await bulkRequest(
+        'preview',
+        scope === 'selected'
+          ? { scope, ids }
+          : scope === 'matching'
+            ? { scope, criteria: matchingCriteria() }
+            : { scope },
+        previewAbort.signal,
+      );
+      if (revision !== previewRevision || key !== criteriaKey()) return;
+      if (!response.ok || !result?.success) {
+        if (verifyOnly) {
+          matchingVerification = null;
+          scopeExplanation = previewError(response, result);
+        }
+        showDeletionFeedback({
+          kind: 'error',
+          heading: 'Deletion preview unavailable',
+          message: previewError(response, result),
+        });
+        return;
+      }
+      const preview = { ...verifiedPreview(result, scope), requestKey };
+      if (scope === 'selected' && !sameIds(preview.ids, ids))
+        throw new Error('The preview changed the selected IDs. Refresh results before retrying.');
+      if (scope === 'matching' && !sameIds(preview.ids, recordIds(currentItems))) {
+        await updateResults(true);
+        showDeletionFeedback({
+          kind: 'error',
+          heading: 'Matching records changed',
+          message: 'Results were refreshed. Review them and request a new preview.',
+        });
+        return;
+      }
+      cachedPreview = preview;
+      if (scope === 'matching') {
+        matchingVerification = preview;
+        clearTimeout(verificationTimer);
+        verificationTimer = setTimeout(
+          () => {
+            matchingVerification = null;
+            syncBulkControls();
+          },
+          Math.max(1, preview.expiresAt - Date.now() + 1),
+        );
+      }
+      if (scope === 'catalog')
+        document.querySelector('[data-bulk-scope="catalog"]').textContent =
+          `Delete all records in this catalog (${preview.count})`;
+      if (!verifyOnly) openBulkConfirmation(preview);
+    } catch (error) {
+      if (revision !== previewRevision || error.name === 'AbortError') return;
+      showDeletionFeedback({
+        kind: 'error',
+        heading: 'Deletion preview unavailable',
+        message: error.message || 'No preview could be confirmed. No records were deleted.',
+      });
+    } finally {
+      if (revision === previewRevision) {
+        previewLoading = false;
+        syncBulkControls();
+      }
+    }
+  }
+
+  async function refreshFilterChoices() {
+    const key = criteriaKey();
+    const response = await fetch(location.pathname + location.search, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error('Filter values could not be refreshed. Reload the catalog to update them.');
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const fresh = page.getElementById('catalogData');
+    if (!fresh) throw new Error('Filter values could not be refreshed. Reload the catalog to update them.');
+    const data = JSON.parse(fresh.textContent);
+    if (key !== criteriaKey()) return;
+    const selected = getSelectedFilterValues();
+    catalogData.selectedFilters = selected;
+    (data.filterSections || []).forEach((section) => {
+      if (section.type === 'ontology') return;
+      const container = form.querySelector(`[data-filter-options="${section.key}"]`);
+      if (!container) return;
+      const choices = [...new Set([...(section.choices || []), ...(selected[section.key] || [])])];
+      container.replaceChildren();
+      choices.forEach((choice) => {
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'filter-option-input';
+        checkbox.name = section.key;
+        checkbox.dataset.filterOption = section.key;
+        checkbox.value = choice;
+        checkbox.checked = (selected[section.key] || []).includes(choice);
+        label.append(checkbox, document.createTextNode(' ' + choice));
+        container.append(label);
+      });
+    });
+  }
+
+  async function refreshAfterBulkDeletion() {
+    refreshingCatalog = true;
+    syncBulkControls();
+    try {
+      const refreshed = await updateResults(true);
+      if (!refreshed) throw new Error('Catalog results could not be refreshed. Refresh them before another deletion.');
+      await refreshFilterChoices();
+      requiresRefresh = false;
+      return '';
+    } catch (error) {
+      requiresRefresh = true;
+      return ' ' + error.message;
+    } finally {
+      refreshingCatalog = false;
+      syncBulkControls();
+    }
+  }
+
+  function rememberRecovery(result, ids) {
+    const expiresAt = Date.parse(result?.recoveryExpiresAt);
+    searchRecovery =
+      typeof result?.recoveryToken === 'string' && /^[\w-]{43}$/.test(result.recoveryToken) && expiresAt > Date.now()
+        ? { token: result.recoveryToken, ids: [...ids], expiresAt }
+        : null;
+  }
+
+  async function executeBulkPreview() {
+    syncBulkConfirmation();
+    if (deletionInProgress || pendingDeletion?.kind !== 'bulk' || deleteConfirmButton.disabled) return;
+    const pending = pendingDeletion;
+    cachedPreview = null;
+    matchingVerification = null;
+    invalidateSearch();
+    deletionInProgress = true;
+    setDeletionBusy(true);
+    syncBulkControls();
+    try {
+      const { response, result } = await bulkRequest('execute', {
+        confirmationToken: pending.token,
+        ...(pending.scope === 'catalog'
+          ? { acknowledgement: document.getElementById('catalogBulkAcknowledgementInput').value }
+          : {}),
+      });
+      if (result?.deleted && (!Array.isArray(result.ids) || !sameIds(pending.ids, result.ids))) {
+        throw new Error('The server outcome could not be matched to the confirmed records.');
+      }
+      if (result?.deleted === true) {
+        removeDeletedRecords(pending.ids);
+        const warning = await refreshAfterBulkDeletion();
+        if (response.ok && result.success && result.searchSynced === true) {
+          deletionFeedback = {
+            kind: warning ? 'partial' : 'success',
+            heading: 'Records deleted successfully',
+            message:
+              `${pending.count} ${pending.count === 1 ? 'record was' : 'records were'} deleted from the SLC Item Catalog.` +
+              warning,
+          };
+        } else {
+          rememberRecovery(result, pending.ids);
+          deletionFeedback = {
+            kind: 'partial',
+            heading: 'Records deleted; search cleanup unconfirmed',
+            message:
+              (result.message ||
+                `${pending.count} records were deleted from the database, but search cleanup remains unconfirmed.`) +
+              warning +
+              (!searchRecovery
+                ? ' Search recovery is unavailable or expired; contact an administrator for targeted cleanup.'
+                : ''),
+          };
+        }
+      } else if (response.ok || response.status >= 500 || !result) {
+        throw new Error(result?.message || 'The execution outcome could not be confirmed.');
+      } else {
+        deletionFeedback = {
+          kind: 'error',
+          heading: 'Deletion was not completed',
+          message: result.message || 'Request a new preview and confirmation before trying again.',
+        };
+      }
+    } catch (error) {
+      requiresRefresh = true;
+      selectedRecordIds.clear();
+      selectionRevision++;
+      const warning = await refreshAfterBulkDeletion();
+      deletionFeedback = {
+        kind: 'error',
+        heading: 'Deletion outcome unconfirmed',
+        message:
+          `${error.message || 'Check your connection.'} The request will not be retried. Review refreshed results before requesting a new preview.` +
+          warning,
+      };
+    } finally {
+      pendingDeletion = null;
+      deletionInProgress = false;
+      setDeletionBusy(false);
+      deleteModal.hide();
+      syncBulkControls();
+    }
+  }
+
+  async function retrySearchCleanup() {
+    if (!searchRecovery || recoveryLoading || deletionInProgress || previewLoading) return;
+    const recovery = searchRecovery;
+    if (recovery.expiresAt <= Date.now()) {
+      searchRecovery = null;
+      showDeletionFeedback({
+        kind: 'partial',
+        heading: 'Search recovery expired',
+        message:
+          'The recovery confirmation expired. No database deletion was repeated. Contact an administrator for targeted search cleanup.',
+      });
+      syncBulkControls();
+      return;
+    }
+    recoveryLoading = true;
+    syncBulkControls();
+    try {
+      const { response, result } = await bulkRequest('execute', { recoveryToken: recovery.token });
+      if (!Array.isArray(result?.ids) || !sameIds(recovery.ids, result.ids)) {
+        searchRecovery = null;
+        throw new Error(result?.message || 'The search-cleanup outcome could not be verified.');
+      }
+      if (response.ok && result.success && result.recovered && result.searchSynced === true) {
+        searchRecovery = null;
+        const warning = await refreshAfterBulkDeletion();
+        showDeletionFeedback({
+          kind: warning ? 'partial' : 'success',
+          heading: 'Search cleanup confirmed',
+          message:
+            `Search cleanup was confirmed for ${recovery.ids.length} records. No database deletion was repeated.` +
+            warning,
+        });
+      } else {
+        rememberRecovery(result, recovery.ids);
+        showDeletionFeedback({
+          kind: 'partial',
+          heading: 'Search cleanup still unconfirmed',
+          message:
+            (result?.message || 'Search cleanup could not be confirmed. No database deletion was repeated.') +
+            (!searchRecovery
+              ? ' Recovery is unavailable or expired; contact an administrator for targeted cleanup.'
+              : ''),
+        });
+      }
+    } catch (error) {
+      searchRecovery = null;
+      showDeletionFeedback({
+        kind: 'partial',
+        heading: 'Search cleanup outcome unconfirmed',
+        message: `${error.message} No database deletion was repeated. The request will not be retried automatically; contact an administrator for targeted cleanup.`,
+      });
+    } finally {
+      recoveryLoading = false;
+      syncBulkControls();
+    }
+  }
+
+  if (bulkEnabled) {
+    tableBody.addEventListener('change', (event) => {
+      const checkbox = event.target.closest('.catalog-select-record');
+      if (!checkbox || busy()) return;
+      const id = numericRecordId(checkbox.dataset.recordId);
+      if (id === null) return;
+      if (checkbox.checked) selectedRecordIds.add(id);
+      else selectedRecordIds.delete(id);
+      selectionChanged();
+    });
+    document.getElementById('catalogSelectPage').addEventListener('change', (event) => {
+      if (busy()) return;
+      recordIds(currentItems.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE)).forEach((id) => {
+        if (event.target.checked) selectedRecordIds.add(id);
+        else selectedRecordIds.delete(id);
+      });
+      selectionChanged();
+    });
+    document.getElementById('catalogSelectMatching').addEventListener('change', (event) => {
+      const ids = matchingIds();
+      if (busy() || !ids) return;
+      ids.forEach((id) => {
+        if (event.target.checked) selectedRecordIds.add(id);
+        else selectedRecordIds.delete(id);
+      });
+      selectionChanged();
+    });
+    document.getElementById('catalogClearSelection').addEventListener('click', () => {
+      selectedRecordIds.clear();
+      selectionChanged();
+    });
+    document.querySelectorAll('[data-bulk-scope]').forEach((button) =>
+      button.addEventListener('click', () => {
+        void requestBulkPreview(button.dataset.bulkScope);
+      }),
+    );
+    document.getElementById('catalogVerifyMatching').addEventListener('click', () => {
+      void requestBulkPreview('matching', true);
+    });
+    document.getElementById('catalogBulkAcknowledgementInput').addEventListener('input', syncBulkConfirmation);
+    document.getElementById('catalogRetrySearchCleanup').addEventListener('click', () => {
+      void retrySearchCleanup();
+    });
+    document.getElementById('catalogBulkRefresh').addEventListener('click', async () => {
+      const warning = await refreshAfterBulkDeletion();
+      showDeletionFeedback({
+        kind: warning ? 'error' : 'success',
+        heading: warning ? 'Refresh incomplete' : 'Catalog refreshed',
+        message: warning || 'Review the refreshed catalog and request a new preview before deleting.',
+      });
+    });
+  }
+
+  function showDeletionFeedback({ kind, message, heading }) {
     const toast = document.getElementById('catalogDeleteToast');
     toast.setAttribute('role', kind === 'success' ? 'status' : 'alert');
     toast.setAttribute('aria-live', kind === 'success' ? 'polite' : 'assertive');
@@ -222,17 +818,26 @@ document.addEventListener('DOMContentLoaded', function () {
     toast.classList.toggle('border-warning', kind === 'partial');
     toast.classList.toggle('border-danger', kind === 'error');
     document.getElementById('catalogDeleteFeedbackHeading').textContent =
-      kind === 'success'
+      heading ||
+      (kind === 'success'
         ? 'Record deleted successfully'
         : kind === 'partial'
           ? 'Search cleanup needs attention'
-          : 'Record could not be deleted';
+          : 'Record could not be deleted');
     document.getElementById('catalogDeleteFeedbackMessage').textContent = message;
     bootstrap.Toast.getOrCreateInstance(toast, { autohide: false }).show();
+    syncBulkControls();
   }
 
   function openDeleteConfirmation(button) {
-    if (!deleteModal || deletionInProgress || deleteModalElement.classList.contains('show')) return;
+    if (
+      !deleteModal ||
+      deletionInProgress ||
+      previewLoading ||
+      searchLoading ||
+      deleteModalElement.classList.contains('show')
+    )
+      return;
     // Capture one record now, so later result updates cannot change the target.
     pendingDeletion = {
       id: button.dataset.itemId,
@@ -240,6 +845,12 @@ document.addEventListener('DOMContentLoaded', function () {
       platform: button.dataset.itemPlatform,
     };
     deleteOpener = button.closest('.dropdown').querySelector('.catalog-row-actions-toggle');
+    document.getElementById('catalogDeleteHeading').textContent = 'Delete catalog record?';
+    document.getElementById('catalogBulkDetails').hidden = true;
+    document.getElementById('catalogDeleteWarning').textContent =
+      'This permanently deletes this record from the catalog and search index. This action cannot be undone.';
+    document.getElementById('catalogDeleteButtonLabel').textContent = 'Delete record';
+    deleteConfirmButton.disabled = false;
     document.getElementById('catalogDeleteTitle').textContent = pendingDeletion.title;
     const platform = document.getElementById('catalogDeletePlatform');
     platform.textContent = pendingDeletion.platform || '';
@@ -253,20 +864,39 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     deleteConfirmButton.setAttribute('aria-busy', String(busy));
     document.getElementById('catalogDeleteSpinner').hidden = !busy;
-    document.getElementById('catalogDeleteButtonLabel').textContent = busy ? 'Deleting…' : 'Delete record';
+    document.getElementById('catalogDeleteButtonLabel').textContent = busy
+      ? 'Deleting…'
+      : pendingDeletion?.kind === 'bulk'
+        ? `Delete ${pendingDeletion.count} ${pendingDeletion.count === 1 ? 'record' : 'records'}`
+        : 'Delete record';
+    syncBulkConfirmation();
   }
 
   function removeDeletedRecord(id) {
-    deletedRecordIds.add(id);
-    allItems = allItems.filter((item) => String(item.id) !== id);
+    removeDeletedRecords([Number(id)]);
+  }
+
+  function removeDeletedRecords(ids) {
+    const removed = new Set(ids.map(String));
+    removed.forEach((id) => {
+      deletedRecordIds.add(id);
+      selectedRecordIds.delete(Number(id));
+    });
+    cachedPreview = null;
+    matchingVerification = null;
+    scopeComplete = false;
+    if (bulkEnabled)
+      document.querySelector('[data-bulk-scope="catalog"]').textContent = 'Delete all records in this catalog';
+    allItems = allItems.filter((item) => !removed.has(String(item.id)));
     window.allItems = allItems;
-    searchResults = searchResults.filter((item) => String(item.id) !== id);
+    searchResults = searchResults.filter((item) => !removed.has(String(item.id)));
     const filtered = filterItems();
     currentItems = [...filtered];
     window.currentItems = [...filtered];
     currentPage = Math.max(1, Math.min(currentPage, Math.ceil(filtered.length / ITEMS_PER_PAGE)));
     renderTable(filtered, currentPage);
     renderPagination(filtered.length);
+    syncBulkControls();
   }
 
   async function deleteCatalogRow() {
@@ -274,6 +904,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const { id, title } = pendingDeletion;
     deletionInProgress = true;
     setDeletionBusy(true);
+    syncBulkControls();
     try {
       const response = await fetch(`/catalog/${encodeURIComponent(id)}`, {
         method: 'POST',
@@ -314,15 +945,18 @@ document.addEventListener('DOMContentLoaded', function () {
         message: 'Unable to confirm deletion. Check your connection and refresh the catalog before retrying.',
       };
     } finally {
+      pendingDeletion = null;
       deletionInProgress = false;
       setDeletionBusy(false);
       deleteModal.hide();
+      syncBulkControls();
     }
   }
 
   if (deleteModal) {
     deleteConfirmButton.addEventListener('click', () => {
-      void deleteCatalogRow();
+      if (pendingDeletion?.kind === 'bulk') void executeBulkPreview();
+      else void deleteCatalogRow();
     });
     deleteModalElement.addEventListener('shown.bs.modal', () => document.getElementById('catalogDeleteCancel').focus());
     deleteModalElement.addEventListener('hide.bs.modal', (event) => {
@@ -330,6 +964,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     deleteModalElement.addEventListener('hidden.bs.modal', () => {
       pendingDeletion = null;
+      clearTimeout(confirmationTimer);
       const focusTarget = deleteOpener?.isConnected
         ? deleteOpener
         : tableBody.querySelector('.catalog-row-actions-toggle');
@@ -391,31 +1026,9 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
+  // Matching is authoritative on the server; local pagination only slices these results.
   function filterItems() {
-    const selectedFilters = getSelectedFilterValues();
-
-    let filteredItems = searchResults;
-
-    (window.filterSections || []).forEach((section) => {
-      const selectedValues = getFilterMatchValues(section, selectedFilters[section.key] || []);
-      if (selectedValues.length === 0) return;
-
-      const itemField = section.key === 'tools' ? 'platform_name' : section.key;
-      filteredItems = filteredItems.filter((item) => {
-        const itemValues = parseFieldValues(item[itemField]);
-        return selectedValues.some((selectedValue) => itemValues.includes(selectedValue));
-      });
-    });
-
-    if (activeKeyword) {
-      const target = activeKeyword.trim().toLowerCase();
-      filteredItems = filteredItems.filter((item) => {
-        const kws = parseKeywords(item.keywords).map((k) => k.trim().toLowerCase());
-        return kws.includes(target);
-      });
-    }
-
-    return filteredItems;
+    return searchResults;
   }
 
   // Same legacy URL policy as safeCatalogURL on the server: HTTP(S) or a
@@ -470,11 +1083,12 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!items || items.length === 0) {
       const row = document.createElement('tr');
       const cell = row.insertCell();
-      cell.colSpan = rowActionsTemplate ? 7 : 6;
+      cell.colSpan = rowActionsTemplate ? (bulkEnabled ? 8 : 7) : 6;
       cell.style.textAlign = 'center';
       cell.textContent = 'No results found.';
       tableBody.append(row);
       if (recordCountEl) recordCountEl.textContent = 'Showing 0 results';
+      syncBulkControls();
       return;
     }
 
@@ -483,6 +1097,17 @@ document.addEventListener('DOMContentLoaded', function () {
     const fragment = document.createDocumentFragment();
     paginatedItems.forEach((item, index) => {
       const row = document.createElement('tr');
+      if (bulkEnabled) {
+        const cell = row.insertCell();
+        cell.className = 'catalog-selection-cell';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'form-check-input catalog-select-record';
+        checkbox.dataset.recordId = item.id;
+        checkbox.setAttribute('aria-label', `Select ${item.title} for deletion`);
+        checkbox.disabled = true;
+        cell.append(checkbox);
+      }
       row.insertCell().textContent = String(start + index + 1);
       const titleCell = row.insertCell();
       titleCell.setAttribute('scope', 'row');
@@ -542,6 +1167,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (recordCountEl) {
       recordCountEl.textContent = `Showing ${start + 1}-${Math.min(page * ITEMS_PER_PAGE, items.length)} of ${items.length} results`;
     }
+    syncBulkControls();
   }
 
   function renderPagination(totalItems) {
@@ -632,14 +1258,13 @@ document.addEventListener('DOMContentLoaded', function () {
     refreshEditReturnLinks();
   }
 
-  function updateResults(preservePage = false) {
-    if (!preservePage) currentPage = 1;
+  function renderResults(replaceHistory = false) {
     const filtered = filterItems();
     currentPage = Math.max(1, Math.min(currentPage, Math.ceil(filtered.length / ITEMS_PER_PAGE) || 1));
     currentItems = [...filtered];
     window.currentItems = [...filtered];
     renderTable(filtered, currentPage);
-    updateURL(preservePage);
+    updateURL(replaceHistory);
     renderPagination(filtered.length);
   }
 
@@ -651,22 +1276,11 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   });
 
-  checkboxes.forEach((checkbox) => {
-    if (checkbox.dataset.filterOption) {
-      checkbox.addEventListener('change', function () {
-        const key = this.dataset.filterOption;
-        const selectedCount = document.querySelectorAll(`[data-filter-option="${key}"]:checked`).length;
-        if (selectedCount > 0) {
-          setFilterSectionExpanded(key, true);
-        }
-        updateResults();
-      });
-      return;
-    }
-
-    checkbox.addEventListener('change', function () {
-      updateResults();
-    });
+  form.addEventListener('change', (event) => {
+    const checkbox = event.target.closest('[data-filter-option]');
+    if (!checkbox) return;
+    if (checkbox.checked) setFilterSectionExpanded(checkbox.dataset.filterOption, true);
+    void updateResults();
   });
 
   async function handleKeywordSearch(e) {
@@ -688,25 +1302,83 @@ document.addEventListener('DOMContentLoaded', function () {
     };
   }
 
-  const debouncedSearch = debounce(async (query, preservePage = false) => {
-    if (!query) {
-      searchResults = [...allItems];
-      updateResults(preservePage);
-      return;
-    }
+  let searchRequest = 0;
+  let searchAbort = null;
 
-    try {
-      const response = await fetch(`/search/results?terms=${encodeURIComponent(query)}`);
-      if (!response.ok) throw new Error('Network response was not ok');
-      const data = await response.json();
-      searchResults = (data.results || []).filter((item) => !deletedRecordIds.has(String(item.id)));
-      updateResults(preservePage);
-    } catch (error) {
-      console.error('There has been a problem with your fetch operation:', error);
+  function invalidateSearch() {
+    searchRequest++;
+    searchAbort?.abort();
+  }
+
+  async function updateResults(preservePage = false) {
+    invalidateSearch();
+    if (bulkEnabled) {
+      observeCriteria();
+      invalidateBulkPreview();
+      searchLoading = true;
+      syncBulkControls();
     }
+    if (!preservePage) currentPage = 1;
+    const request = searchRequest;
+    searchAbort = new AbortController();
+    const params = new URLSearchParams();
+    if (searchInput.value) params.set('terms', searchInput.value);
+    Object.entries(getSelectedFilterValues()).forEach(([key, values]) => {
+      values.forEach((value) => params.append(key, value));
+    });
+    if (activeKeyword) params.set('keyword', activeKeyword);
+    try {
+      const response = await fetch(`/search/results?${params}`, { signal: searchAbort.signal });
+      if (!response.ok) throw new Error('Catalog search failed');
+      const data = await response.json();
+      if (request !== searchRequest) return false;
+      if (!Array.isArray(data.results)) throw new Error('Invalid catalog search response');
+      searchResults = data.results.filter((item) => !deletedRecordIds.has(String(item.id)));
+      if (bulkEnabled) {
+        acceptedCriteriaKey = criteriaKey();
+        acceptedCriteria = data.scope?.criteria || null;
+        const ids = recordIds(searchResults);
+        scopeComplete =
+          data.scope?.complete === true && data.scope.count === ids.length && ids.length === searchResults.length;
+        scopeExplanation =
+          'Matching completeness is unverified. Verify matching records before selecting or deleting all matches.';
+        for (const id of selectedRecordIds) if (!ids.includes(id)) selectedRecordIds.delete(id);
+        if (matchingVerification && !sameIds(matchingVerification.ids, ids)) matchingVerification = null;
+        searchLoading = false;
+        requiresRefresh = false;
+      }
+      // Pagination may have changed while this request was in flight. Keep that newer choice.
+      renderResults(preservePage);
+      return true;
+    } catch (error) {
+      if (request !== searchRequest || error.name === 'AbortError') return false;
+      console.error('Unable to retrieve catalog results:', error);
+      document.getElementById('recordCount').textContent = 'Unable to load results. Please try again.';
+      if (bulkEnabled) {
+        scopeComplete = false;
+        matchingVerification = null;
+        searchLoading = false;
+        requiresRefresh = true;
+        scopeExplanation =
+          'Matching records could not be loaded. Refresh results before selecting records for deletion.';
+        syncBulkControls();
+        showDeletionFeedback({ kind: 'error', heading: 'Catalog results unavailable', message: scopeExplanation });
+      }
+      return false;
+    }
+  }
+
+  const debouncedSearch = debounce((_query, preservePage = false) => {
+    void updateResults(preservePage);
   }, 300);
 
   searchInput.addEventListener('input', (e) => {
+    invalidateSearch();
+    if (bulkEnabled) {
+      observeCriteria();
+      searchLoading = true;
+      syncBulkControls();
+    }
     debouncedSearch(e.target.value);
   });
 
@@ -738,10 +1410,5 @@ document.addEventListener('DOMContentLoaded', function () {
   applyFiltersFromURL();
   initOntologyFilters();
 
-  const initialQuery = new URLSearchParams(window.location.search).get('query');
-  if (initialQuery) {
-    debouncedSearch(initialQuery, true);
-  } else {
-    updateResults(true);
-  }
+  void updateResults(true);
 });

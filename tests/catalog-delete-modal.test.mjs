@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import puppeteer from 'puppeteer';
 import { catalogRenderHelpers } from '../src/utils/catalogRendering.ts';
+import { filterCatalogItems, normalizeCatalogItem, parseCatalogCriteria } from '../src/utils/catalogSearch.ts';
 
 const executablePath = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const bootstrapCache = resolve('node_modules/.cache/usage-dashboard');
@@ -36,7 +37,7 @@ test(
       features: [index % 2 ? 'Practice' : 'Quiz'],
       keywords: ['trees'],
     }));
-    let records, mode, held, pending, originalHits, attempts, pageLoads;
+    let records, mode, held, pending, originalHits, attempts, pageLoads, holdFilter, pendingFilter;
     function reset() {
       records = structuredClone(seed);
       mode = 'success';
@@ -45,6 +46,8 @@ test(
       originalHits = null;
       attempts = [];
       pageLoads = 0;
+      holdFilter = false;
+      pendingFilter = null;
     }
     reset();
     const app = express();
@@ -71,7 +74,17 @@ test(
         selectedFilters: {},
       });
     });
-    app.get('/search/results', (req, res) => res.json({ results: originalHits || records }));
+    app.get('/search/results', (req, res) => {
+      const respond = () =>
+        res.json({
+          results: filterCatalogItems(
+            (originalHits || records).map(normalizeCatalogItem),
+            parseCatalogCriteria(req.query),
+          ),
+        });
+      if (holdFilter && req.query.features === 'Practice') pendingFilter = respond;
+      else respond();
+    });
     app.get('/catalog/item/:id', (req, res) => res.send('Item ' + req.params.id));
     app.get('/favicon.ico', (req, res) => res.sendStatus(204));
     app.post('/usage/:event', (req, res) => res.sendStatus(201));
@@ -184,6 +197,37 @@ test(
           assert.equal(await page.$('tbody .catalog-row-delete'), null);
         }
       });
+      await t.test('URL filters survive initialization and clearing restores every matching page', async () => {
+        reset();
+        await page.goto(base + '/catalog?features=Missing', { waitUntil: 'load' });
+        await page.waitForFunction(() => document.getElementById('recordCount').textContent === 'Showing 0 results');
+        assert.equal(await page.evaluate(() => window.currentItems.length), 0);
+        await page.goto(base + '/catalog?features=Practice', { waitUntil: 'load' });
+        await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 15'));
+        await page.click('input[value="Practice"]');
+        await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 30'));
+        assert.equal(await page.evaluate(() => window.currentItems.length), 30);
+      });
+      await t.test('an older filter request cannot replace newer catalog results', async () => {
+        reset();
+        await open();
+        holdFilter = true;
+        await page.click('[data-filter-toggle="features"]');
+        await page.click('input[value="Practice"]');
+        for (let count = 0; !pendingFilter && count < 100; count++) await delay(10);
+        assert.ok(pendingFilter);
+        const latest = page.waitForResponse(
+          (response) =>
+            response.url().startsWith(base + '/search/results?') &&
+            !new URL(response.url()).searchParams.has('features'),
+        );
+        await page.click('input[value="Practice"]');
+        await latest;
+        pendingFilter();
+        await page.waitForNetworkIdle({ idleTime: 100 });
+        assert.equal(await page.evaluate(() => window.currentItems.length), 30);
+        assert.equal(await page.$eval('#recordCount', (node) => node.textContent), 'Showing 1-25 of 30 results');
+      });
       await t.test('exact titles, optional platform, Cancel, Escape and focus return', async () => {
         reset();
         await open();
@@ -255,6 +299,7 @@ test(
           await page.waitForResponse((r) => r.url().includes('/search/results?terms=traversal'));
           await page.click('[data-filter-toggle="features"]');
           await page.click('input[value="Practice"]');
+          await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 15'));
           await page.select('#itemsPerPage', '10');
           const links = await page.$$('.pagination-list a');
           await links[1].click();
