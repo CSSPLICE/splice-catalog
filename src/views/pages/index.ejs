@@ -1,36 +1,65 @@
-<!DOCTYPE html>
-<html>
 <%- include('../partials/head') -%>
 <link rel="stylesheet" href="/css/style.css">
-<%- include('../partials/header') -%>
-<body>
-    <div class="hero-image bg-primary text-white text-center py-5">
-        <div class="hero-text">
-            <h4 class="display-4">SPLICE Portal</h4>
-            <p class="lead">The SPLICE Portal provides access to a wide collection of Smart Learning Content, SLC delivery systems, and CS Education Datasets.</p>
+<body class="home-page">
+  <%- include('../partials/header') -%>
+  <main>
+    <section class="home-hero" aria-labelledby="home-title">
+      <div class="container">
+        <p class="home-eyebrow">
+          <span aria-hidden="true"></span>
+          <% if (user) { %>Welcome back<%= user.nickname || user.name ? ', ' + (user.nickname || user.name) : ' to SPLICE' %><% } else { %>Welcome to SPLICE<% } %>
+        </p>
+        <h1 id="home-title">SPLICE Portal</h1>
+        <p class="home-intro">The SPLICE Portal provides access to a wide collection of Smart Learning Content, SLC delivery systems, and CS Education Datasets.</p>
+        <div class="home-hero-actions">
+          <% if (isAdmin) { %>
+            <a class="btn home-primary-action" href="/admin">Open admin panel <span aria-hidden="true">→</span></a>
+            <a class="btn home-secondary-action" href="/admin/usage-statistics">Usage statistics</a>
+          <% } else { %>
+            <a class="btn home-primary-action" href="#catalogs">Explore catalogs <span aria-hidden="true">→</span></a>
+            <a class="btn home-secondary-action" href="/instructions/">Submission guide</a>
+          <% } %>
         </div>
-    </div>
-    <div class="container my-5">
-        <h3 class="mb-4">Statistics</h3>
-        <div class="row text-center">
-            <div class="col-4">
-                <h3><%= toolCatalogCount %></h3>
-                <a href="/toolcatalog/" class="text-primary text-decoration-underline">Learning Resources</a>
-            </div>
-            <div class="col-4">
-                <h3><%= slcItemCount %></h3>
-                <a href="/catalog/" class="text-primary text-decoration-underline">Smart Learning Contents</a>
-            </div>
-            <div class="col-4">
-                <h3><%= datasetCount %></h3>
-                <a href="/datasetcatalog/" class="text-primary text-decoration-underline">Datasets</a>
-            </div>
+      </div>
+    </section>
+    <section class="home-catalogs" id="catalogs" aria-labelledby="catalogs-title">
+      <div class="container">
+        <p class="home-section-label">At a glance</p>
+        <h2 id="catalogs-title">Explore the SPLICE catalogs</h2>
+        <p class="home-section-intro">Discover learning resources, educational tools, and datasets in one place.</p>
+        <div class="home-stat-grid">
+          <a class="home-stat-card" href="/toolcatalog/">
+            <span class="home-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/></svg></span>
+            <span><strong class="home-stat-count"><%= toolCatalogCount %></strong><span class="home-stat-label">Learning Resources</span></span>
+          </a>
+          <a class="home-stat-card" href="/catalog/">
+            <span class="home-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5Zm-10 10 10 5 10-5M2 17l10 5 10-5"/></svg></span>
+            <span><strong class="home-stat-count"><%= slcItemCount %></strong><span class="home-stat-label">Smart Learning Contents</span></span>
+          </a>
+          <a class="home-stat-card" href="/datasetcatalog/">
+            <span class="home-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 4 18 4 18 0V5M3 12c0 4 18 4 18 0"/></svg></span>
+            <span><strong class="home-stat-count"><%= datasetCount %></strong><span class="home-stat-label">Datasets</span></span>
+          </a>
         </div>
-    </div>
-    
-   
-    <!-- Bootstrap JS bundle -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
-
+        <% if (isAdmin) { %>
+          <div class="home-quick-access">
+            <p class="home-section-label">Quick access</p>
+            <h3>Pick up where you left off</h3>
+            <div class="home-quick-grid">
+              <a href="/admin">Open admin panel <span aria-hidden="true">↗</span></a>
+              <a href="/instructions/">Submission guide <span aria-hidden="true">↗</span></a>
+              <a href="/admin/usage-statistics">Usage statistics <span aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+        <% } else { %>
+          <div class="home-contribute">
+            <p>Interested in contributing learning content? Review the submission instructions and catalog formats.</p>
+            <a href="/instructions/">Get started <span aria-hidden="true">→</span></a>
+          </div>
+        <% } %>
+      </div>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

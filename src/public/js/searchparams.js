@@ -199,9 +199,153 @@ document.addEventListener('DOMContentLoaded', function () {
   const form = document.getElementById('filterForm');
   const checkboxes = form.querySelectorAll('input[type="checkbox"]');
   const tableBody = document.querySelector('.table-group-divider');
+  const rowActionsTemplate = document.getElementById('catalogRowActionsTemplate');
   const paginationContainer = document.querySelector('.pagination');
+  const deleteModalElement = document.getElementById('catalogDeleteModal');
+  const deleteModal = deleteModalElement && window.bootstrap ? new bootstrap.Modal(deleteModalElement) : null;
+  const deleteConfirmButton = document.getElementById('catalogDeleteConfirm');
+  const deletedRecordIds = new Set();
+  let deletionInProgress = false;
+  let pendingDeletion = null;
+  let deleteOpener = null;
+  let deletionFeedback = null;
+
+  function showDeletionFeedback({ kind, message }) {
+    const toast = document.getElementById('catalogDeleteToast');
+    toast.setAttribute('role', kind === 'success' ? 'status' : 'alert');
+    toast.setAttribute('aria-live', kind === 'success' ? 'polite' : 'assertive');
+    toast.classList.toggle('border-primary', kind === 'success');
+    toast.classList.toggle('border-warning', kind === 'partial');
+    toast.classList.toggle('border-danger', kind === 'error');
+    document.getElementById('catalogDeleteFeedbackHeading').textContent =
+      kind === 'success'
+        ? 'Record deleted successfully'
+        : kind === 'partial'
+          ? 'Search cleanup needs attention'
+          : 'Record could not be deleted';
+    document.getElementById('catalogDeleteFeedbackMessage').textContent = message;
+    bootstrap.Toast.getOrCreateInstance(toast, { autohide: false }).show();
+  }
+
+  function openDeleteConfirmation(button) {
+    if (!deleteModal || deletionInProgress || deleteModalElement.classList.contains('show')) return;
+    // Capture one record now, so later result updates cannot change the target.
+    pendingDeletion = {
+      id: button.dataset.itemId,
+      title: button.dataset.itemTitle,
+      platform: button.dataset.itemPlatform,
+    };
+    deleteOpener = button.closest('.dropdown').querySelector('.catalog-row-actions-toggle');
+    document.getElementById('catalogDeleteTitle').textContent = pendingDeletion.title;
+    const platform = document.getElementById('catalogDeletePlatform');
+    platform.textContent = pendingDeletion.platform || '';
+    platform.hidden = !pendingDeletion.platform;
+    deleteModal.show();
+  }
+
+  function setDeletionBusy(busy) {
+    deleteModalElement.querySelectorAll('button').forEach((button) => {
+      button.disabled = busy;
+    });
+    deleteConfirmButton.setAttribute('aria-busy', String(busy));
+    document.getElementById('catalogDeleteSpinner').hidden = !busy;
+    document.getElementById('catalogDeleteButtonLabel').textContent = busy ? 'Deleting…' : 'Delete record';
+  }
+
+  function removeDeletedRecord(id) {
+    deletedRecordIds.add(id);
+    window.allItems = allItems.filter((item) => String(item.id) !== id);
+    searchResults = searchResults.filter((item) => String(item.id) !== id);
+    const filtered = filterItems();
+    currentItems = [...filtered];
+    window.currentItems = [...filtered];
+    currentPage = Math.max(1, Math.min(currentPage, Math.ceil(filtered.length / ITEMS_PER_PAGE)));
+    renderTable(filtered, currentPage);
+    renderPagination(filtered.length);
+  }
+
+  async function deleteCatalogRow() {
+    if (deletionInProgress || !pendingDeletion) return;
+    const { id, title } = pendingDeletion;
+    deletionInProgress = true;
+    setDeletionBusy(true);
+    try {
+      const response = await fetch(`/catalog/${encodeURIComponent(id)}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-SPLICE-CSRF': '1' },
+        body: '{}',
+      });
+      const result = await response.json().catch(() => null);
+      if ((result?.success || result?.deleted) && String(result.id) !== id) {
+        deletionFeedback = {
+          kind: 'error',
+          message: 'The server response could not be matched to this record. Refresh the catalog before retrying.',
+        };
+      } else if (response.ok && result?.success && result.deleted) {
+        removeDeletedRecord(id);
+        deletionFeedback = { kind: 'success', message: `“${title}” has been removed from the catalog.` };
+      } else if (result?.deleted) {
+        removeDeletedRecord(id);
+        deletionFeedback = {
+          kind: 'partial',
+          message:
+            result.message ||
+            'The record was removed from the database, but search cleanup could not be confirmed. Contact an administrator before retrying.',
+        };
+      } else {
+        const message =
+          response.status === 401
+            ? 'Sign in as an administrator before deleting catalog items.'
+            : response.status === 403
+              ? 'Deletion was not authorized. Reload the page and sign in as an administrator.'
+              : result?.message || 'Unable to complete deletion. Refresh the catalog before retrying.';
+        deletionFeedback = { kind: 'error', message };
+        if (response.status === 404) removeDeletedRecord(id);
+      }
+    } catch {
+      deletionFeedback = {
+        kind: 'error',
+        message: 'Unable to confirm deletion. Check your connection and refresh the catalog before retrying.',
+      };
+    } finally {
+      deletionInProgress = false;
+      setDeletionBusy(false);
+      deleteModal.hide();
+    }
+  }
+
+  if (deleteModal) {
+    deleteConfirmButton.addEventListener('click', () => {
+      void deleteCatalogRow();
+    });
+    deleteModalElement.addEventListener('shown.bs.modal', () => document.getElementById('catalogDeleteCancel').focus());
+    deleteModalElement.addEventListener('hide.bs.modal', (event) => {
+      if (deletionInProgress) event.preventDefault();
+    });
+    deleteModalElement.addEventListener('hidden.bs.modal', () => {
+      pendingDeletion = null;
+      const focusTarget = deleteOpener?.isConnected
+        ? deleteOpener
+        : tableBody.querySelector('.catalog-row-actions-toggle');
+      if (focusTarget) focusTarget.focus();
+      else {
+        document.getElementById('recordCount').tabIndex = -1;
+        document.getElementById('recordCount').focus();
+      }
+      if (deletionFeedback) {
+        showDeletionFeedback(deletionFeedback);
+        deletionFeedback = null;
+      }
+    });
+  }
 
   tableBody.addEventListener('click', function (e) {
+    const deleteButton = e.target.closest('.catalog-row-delete');
+    if (deleteButton) {
+      openDeleteConfirmation(deleteButton);
+      return;
+    }
     if (e.target.classList.contains('keyword-link')) {
       handleKeywordSearch.call(e.target, e);
     }
@@ -263,10 +407,13 @@ document.addEventListener('DOMContentLoaded', function () {
     const tableBody = document.querySelector('.table-group-divider');
     const recordCountEl = document.getElementById('recordCount');
 
+    tableBody.querySelectorAll('.catalog-row-actions-toggle').forEach((toggle) => {
+      window.bootstrap?.Dropdown.getInstance(toggle)?.dispose();
+    });
     tableBody.innerHTML = '';
 
     if (!items || items.length === 0) {
-      tableBody.innerHTML = '<tr><td colspan="6" style="text-align: center;">No results found.</td></tr>';
+      tableBody.innerHTML = `<tr><td colspan="${rowActionsTemplate ? 7 : 6}" style="text-align: center;">No results found.</td></tr>`;
       if (recordCountEl) {
         recordCountEl.textContent = 'Showing 0 results';
       }
@@ -310,12 +457,34 @@ document.addEventListener('DOMContentLoaded', function () {
           </td>
           <td><a href="${item.iframe_url}" target="_blank" data-usage-external-click data-item-persistent-id="${encodeURIComponent(item.persistentID)}" data-link-type="iframe_url">${item.platform_name}</a></td>
           <td>${keywordLinks}</td>
+          ${rowActionsTemplate ? '<td class="catalog-row-actions"></td>' : ''}
         </tr>
       `;
       tableHTML += row;
     });
 
     tableBody.innerHTML = tableHTML;
+
+    // The server supplies this template only for authenticated administrators.
+    if (rowActionsTemplate) {
+      tableBody.querySelectorAll('.catalog-row-actions').forEach((cell, index) => {
+        const item = paginatedItems[index];
+        const actions = rowActionsTemplate.content.cloneNode(true);
+        const toggle = actions.querySelector('.catalog-row-actions-toggle');
+        const actionId = `catalog-row-actions-${start + index}`;
+        toggle.id = actionId;
+        toggle.setAttribute('aria-label', `Actions for ${item.title}`);
+        actions.querySelector('.dropdown-menu').setAttribute('aria-labelledby', actionId);
+        const view = actions.querySelector('.catalog-row-view');
+        view.href = `/catalog/item/${encodeURIComponent(item.id)}`;
+        view.dataset.itemIdentifier = encodeURIComponent(item.persistentID);
+        const deleteButton = actions.querySelector('.catalog-row-delete');
+        deleteButton.dataset.itemId = item.id;
+        deleteButton.dataset.itemTitle = item.title;
+        deleteButton.dataset.itemPlatform = item.platform_name || '';
+        cell.appendChild(actions);
+      });
+    }
 
     const startNum = (page - 1) * ITEMS_PER_PAGE + 1;
     const endNum = Math.min(page * ITEMS_PER_PAGE, items.length);
@@ -473,7 +642,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const response = await fetch(`/search/results?terms=${encodeURIComponent(query)}`);
       if (!response.ok) throw new Error('Network response was not ok');
       const data = await response.json();
-      searchResults = data.results || [];
+      searchResults = (data.results || []).filter((item) => !deletedRecordIds.has(String(item.id)));
       updateResults();
     } catch (error) {
       console.error('There has been a problem with your fetch operation:', error);

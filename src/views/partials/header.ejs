@@ -1,48 +1,51 @@
+<link rel="stylesheet" href="/css/header.css">
 <script src="/js/usageTracking.js" defer></script>
-<header class="p-3 bg-dark text-white mb-4">
-    <div class="container">
-      <div class="d-flex flex-wrap align-items-center justify-content-center justify-content-lg-start">
-        <ul class="nav col-12 col-lg-auto me-lg-auto mb-2 justify-content-center mb-md-0">
-          <li><a href="/" class="nav-link px-2 text-white">Home</a></li>
-
-          <!-- Catalog Dropdown -->
-          <li class="nav-item dropdown">
-            <a class="nav-link dropdown-toggle px-2 text-white" href="#" id="catalogDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-              Catalogs
-            </a>
-            <ul class="dropdown-menu" aria-labelledby="catalogDropdown">
-              <li><a class="dropdown-item" href="/toolcatalog/">Tool Catalog</a></li>
-              <li><a class="dropdown-item" href="/catalog/">Content Catalog</a></li>
-              <li><a class="dropdown-item" href="/datasetcatalog/">Dataset Catalog</a></li>
-              <li><a class="dropdown-item" href="/ontology/tiles/">Catalog Search</a></li>
-            </ul>
-          </li>
-
-          <% if (user && Array.isArray(user['https://roles']) && user['https://roles'].includes('admin')) { %>
-            <li><a href="/admin/usage-statistics" class="nav-link px-2 text-white">Usage Statistics</a></li>
-          <% } %>
-
-          <li><a href="https://cssplice.github.io" class="nav-link px-2 text-white" target="_blank">CSSPLICE</a></li>
-          <li><a href="/instructions/" class="nav-link px-2 text-white">Submissions</a></li>
-          <li><a href="/about/" class="nav-link px-2 text-white">About</a></li>
-          <li><a href="mailto:cssplice@gmail.com" class="nav-link px-2 text-white">Contact</a></li>
-        </ul>
-
-        <form class="col-12 col-lg-auto mb-3 mb-lg-0 me-lg-3" method="get" action="/search/" id="searchForm">
-          <input type="search" class="form-control form-control-dark" placeholder="Search" aria-label="Search" name="query" id="query">
-        </form>
-
-        <div class="text-end">
-          <% if (isAdmin) { %>
-            <a href="/admin" class="btn btn-outline-light me-2">Admin</a>
-          <% } %>
-          <% if (showLoginButton) { %>
-            <a href="/login" class="btn btn-outline-light me-2">Login</a>
-          <% } else if (user) { %>
-            <a href="/profile" class="btn btn-outline-light me-2"><%= user.nickname %></a>
-            <a href="/logout" class="btn btn-outline-light me-2">Logout</a>
-          <% } %>
-        </div>
-      </div>
+<header class="site-header bg-dark text-white mb-4">
+  <div class="container site-header-inner">
+    <a href="/" class="site-brand" aria-label="SPLICE home"><span class="site-brand-mark" aria-hidden="true">△</span>SPLICE</a>
+    <nav class="site-navigation" aria-label="Main navigation">
+      <ul class="nav">
+        <li><a href="/" class="nav-link<%= title === 'Home' ? ' is-current' : '' %>"<%- title === 'Home' ? ' aria-current="page"' : '' %>>Home</a></li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" href="#" id="catalogDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Catalogs</a>
+          <ul class="dropdown-menu" aria-labelledby="catalogDropdown">
+            <li><a class="dropdown-item" href="/toolcatalog/">Tool Catalog</a></li>
+            <li><a class="dropdown-item" href="/catalog/">Content Catalog</a></li>
+            <li><a class="dropdown-item" href="/datasetcatalog/">Dataset Catalog</a></li>
+            <li><a class="dropdown-item" href="/ontology/tiles/">Catalog Search</a></li>
+          </ul>
+        </li>
+        <% if (isAdmin) { %>
+          <li><a href="/admin/usage-statistics" class="nav-link">Usage Statistics</a></li>
+        <% } %>
+        <li><a href="https://cssplice.github.io" class="nav-link" target="_blank" rel="noopener">CSSPLICE</a></li>
+        <li><a href="/instructions/" class="nav-link">Submissions</a></li>
+        <li><a href="/about/" class="nav-link">About</a></li>
+        <li><a href="mailto:cssplice@gmail.com" class="nav-link">Contact</a></li>
+      </ul>
+    </nav>
+    <form class="site-search" method="get" action="/search/" id="searchForm" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+      <input type="search" class="form-control" placeholder="Search catalogs…" aria-label="Search catalogs" name="query" id="query">
+    </form>
+    <div class="site-account">
+      <% if (isAdmin) { %>
+        <a href="/admin" class="btn btn-outline-light">Admin panel</a>
+      <% } %>
+      <% if (user) { %>
+        <details class="site-account-menu">
+          <summary class="btn btn-outline-light dropdown-toggle site-account-toggle" id="accountDropdown">
+            <span class="site-avatar" aria-hidden="true"><%= (user.nickname || user.name || 'Account').charAt(0).toUpperCase() %></span>
+            <span class="site-account-name"><%= user.nickname || user.name || 'Account' %></span>
+          </summary>
+          <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="accountDropdown">
+            <li><a href="/profile" class="dropdown-item">Profile</a></li>
+            <li><a href="/logout" class="dropdown-item">Logout</a></li>
+          </ul>
+        </details>
+      <% } else { %>
+        <a href="/login" class="btn btn-primary site-login">Login</a>
+      <% } %>
     </div>
-  </header>
+  </div>
+</header>

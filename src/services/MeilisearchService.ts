@@ -27,10 +27,14 @@ export class MeilisearchService {
     }
   }
 
-  async deleteDocument(id: string | number) {
+  async deleteDocument(id: string | number, waitForCompletion = false) {
     try {
       const task = await this.index.deleteDocument(id);
       console.log(`Meilisearch: Deletion task submitted for ID ${id}. Task ID: ${task.taskUid}`);
+      if (waitForCompletion) {
+        const completed = await this.client.tasks.waitForTask(task.taskUid, { timeout: 10000, interval: 100 });
+        if (completed.status !== 'succeeded') throw new Error('Meilisearch deletion task did not succeed');
+      }
       return task;
     } catch (error) {
       console.error('Meilisearch: Error deleting document:', error);

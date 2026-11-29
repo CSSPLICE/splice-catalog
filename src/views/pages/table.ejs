@@ -15,6 +15,9 @@
             <th scope="col">Description</th>
             <th scope="col">Platform</th>
             <th scope="col">Keywords</th>
+            <% if (user && isAdmin) { %>
+                <th scope="col" class="catalog-row-actions"><span class="visually-hidden">Actions</span></th>
+            <% } %>
         </tr>
     </thead>
     <tbody class="table-group-divider">
@@ -66,11 +69,21 @@
                         <a href="#" class="keyword-link" data-keyword="<%= keyword %>" style="text-decoration: underline; color: #0000EE"><%= keyword %></a><% if (index < SLCItem.keywords.length - 1) { %>, <% } %>
                     <% }); %>
                 </td>
+                <% if (user && isAdmin) { %>
+                    <td class="catalog-row-actions">
+                        <%- include('../partials/catalog-row-actions', { item: SLCItem, actionId: 'catalog-row-actions-' + index }) %>
+                    </td>
+                <% } %>
             </tr>
         <% }) %>
     <% } %>
     </tbody>
 </table>
+<% if (user && isAdmin) { %>
+    <template id="catalogRowActionsTemplate">
+        <%- include('../partials/catalog-row-actions', { item: { id: '', title: '', persistentID: '' }, actionId: '' }) %>
+    </template>
+<% } %>
 <!-- Modal -->
 <div id="descriptionModal" class="modal" style="display: none; position: fixed; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.5);">
     <div class="modal-content" style="background-color: white; margin: 10% auto; padding: 20px; border-radius: 5px; width: 50%; position: relative;">

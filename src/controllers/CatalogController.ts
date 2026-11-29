@@ -64,24 +64,45 @@ export class CatalogController {
 
   async deleteCatalogItem(req: Request, res: Response): Promise<Response> {
     const { id } = req.params;
-    const CatalogData = req.body;
-
-    if (CatalogData.catalog_type === 'SLCItemCatalog') {
-      const repo = AppDataSource.getRepository(CatalogData.catalog_type);
-      const CatalogItem = await repo.findOneByOrFail({ id: Number(id) });
-
-      await repo.remove(CatalogItem);
-
-      try {
-        await meilisearchService.deleteDocument(id);
-      } catch (err) {
-        console.error('Search Deletion Error:', err);
-      }
-
-      return ResponseUtil.sendResponse(res, 'successfully deleted the CatalogItem', 201);
+    const numericId = Number(id);
+    if (!/^\d+$/.test(id) || !Number.isSafeInteger(numericId) || numericId <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid catalog item ID.' });
     }
 
-    return ResponseUtil.sendResponse(res, 'failed to delete the CatalogItem', 400);
+    let title: string;
+    try {
+      // Resolve the public numeric ID to the full entity. remove() uses its
+      // persistentID primary key and preserves the existing AfterRemove hook.
+      const repo = AppDataSource.getRepository(slc_item_catalog);
+      const item = await repo.findOneBy({ id: numericId });
+      if (!item) {
+        return res.status(404).json({ success: false, message: 'This catalog item no longer exists.' });
+      }
+      title = item.title;
+      await repo.remove(item);
+    } catch (error) {
+      console.error('Catalog Deletion Error:', error);
+      return res
+        .status(500)
+        .json({ success: false, message: 'Unable to delete this catalog item. Refresh the catalog before retrying.' });
+    }
+
+    try {
+      // The entity hook is best-effort. Retain the existing explicit cleanup,
+      // and confirm completion before reporting that both stores are updated.
+      await meilisearchService.deleteDocument(numericId, true);
+    } catch (error) {
+      console.error('Search Deletion Error:', error);
+      return res.status(502).json({
+        success: false,
+        deleted: true,
+        id: numericId,
+        message:
+          'The item was deleted from the database, but search-index cleanup could not be confirmed. Contact an administrator before retrying.',
+      });
+    }
+
+    return res.json({ success: true, deleted: true, id: numericId, message: `Deleted “${title}”.` });
   }
 
   async getCatalogItemByID(req: Request, res: Response): Promise<Response | void> {

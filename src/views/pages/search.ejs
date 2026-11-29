@@ -39,6 +39,39 @@
       </main>
     </div>
 
+    <% if (user && isAdmin) { %>
+      <div class="modal fade catalog-delete-modal" id="catalogDeleteModal" tabindex="-1" aria-labelledby="catalogDeleteHeading" aria-describedby="catalogDeleteWarning" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 class="modal-title fs-5" id="catalogDeleteHeading">Delete catalog record?</h2>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close confirmation"></button>
+            </div>
+            <div class="modal-body">
+              <p class="fw-semibold mb-1" id="catalogDeleteTitle"></p>
+              <p class="text-muted mb-4" id="catalogDeletePlatform" hidden></p>
+              <p class="mb-0" id="catalogDeleteWarning">This permanently deletes this record from the catalog and search index. This action cannot be undone.</p>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="catalogDeleteCancel">Cancel</button>
+              <button type="button" class="btn btn-primary" id="catalogDeleteConfirm">
+                <span class="spinner-border spinner-border-sm me-2" id="catalogDeleteSpinner" aria-hidden="true" hidden></span><span id="catalogDeleteButtonLabel">Delete record</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="toast-container position-fixed top-0 end-0 p-3 catalog-delete-feedback">
+        <div class="toast bg-white" id="catalogDeleteToast" role="status" aria-live="polite" aria-atomic="true">
+          <div class="toast-header">
+            <strong class="me-auto" id="catalogDeleteFeedbackHeading"></strong>
+            <button type="button" class="btn-close ms-3" data-bs-dismiss="toast" aria-label="Dismiss notification"></button>
+          </div>
+          <div class="toast-body" id="catalogDeleteFeedbackMessage"></div>
+        </div>
+      </div>
+    <% } %>
+
     <script>
       window.allItems = <%- JSON.stringify(results || []) %>;
       window.filterSections = <%- JSON.stringify(filterSections || []) %>;
