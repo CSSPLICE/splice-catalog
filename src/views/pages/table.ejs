@@ -36,37 +36,26 @@
             <tr>
                 <td><%= index + 1 %></td> 
                 <td scope="row">
-                    <% if (isSearchPage) { %>
-                <a href="/catalog/item/<%= encodeURIComponent(SLCItem.id) %>" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="<%= encodeURIComponent(SLCItem.persistentID) %>" style="text-decoration: underline; color: #0000EE;">
-                         <%= SLCItem.title %>
-                 </a>
-                <% } else { %>
-                 <a href="/catalog/item/<%= encodeURIComponent(SLCItem.id) %>" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="<%= encodeURIComponent(SLCItem.persistentID) %>" style="text-decoration: underline; color: #0000EE;">
-                 <%= SLCItem.title %>
-                </a>
-                <% } %>
+                    <a href="/catalog/item/<%= encodeURIComponent(SLCItem.id) %>" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="<%= encodeURIComponent(SLCItem.persistentID) %>" style="text-decoration: underline; color: #0000EE;"><%= SLCItem.title %></a>
                 </td>
                 <td>
-                    <%
-                    let featureList = [];
-                    if (Array.isArray(SLCItem.features)) {
-                        featureList = SLCItem.features;
-                    }
-                    else if (typeof SLCItem.features === 'string') {
-                        featureList = SLCItem.features.split(/\s*, \s*/).filter(Boolean);
-                    }
-                    %>
-                    <%- featureList.map(feature => `<a href="#" class="feature-link" data-feature="${feature.trim()}">${feature.trim()}</a>`).join(', ') %>
+                    <% featuresArr.forEach((feature, index) => { const value = String(feature).trim(); %>
+                        <a href="#" class="feature-link" data-feature="<%= value %>"><%= value %></a><% if (index < featuresArr.length - 1) { %>, <% } %>
+                    <% }) %>
                 </td>
                 <td>
                     <span class="short-description" data-description="<%= SLCItem.description || '' %>" style="cursor: pointer;">
-                        <%- truncateWords(SLCItem.description, 20) %>
+                        <%= truncateWords(SLCItem.description, 20) %>
                     </span>
                 </td>
-                <td><a href="<%= SLCItem.iframe_url %>" target="_blank" data-usage-external-click data-item-persistent-id="<%= encodeURIComponent(SLCItem.persistentID) %>" data-link-type="iframe_url"><%= SLCItem.platform_name %></a></td>
                 <td>
-                    <% SLCItem.keywords.forEach((keyword, index) => { %>
-                        <a href="#" class="keyword-link" data-keyword="<%= keyword %>" style="text-decoration: underline; color: #0000EE"><%= keyword %></a><% if (index < SLCItem.keywords.length - 1) { %>, <% } %>
+                    <% const iframeURL = safeCatalogURL(SLCItem.iframe_url); if (iframeURL) { %>
+                        <a href="<%= iframeURL %>" target="_blank" rel="noopener noreferrer" data-usage-external-click data-item-persistent-id="<%= encodeURIComponent(SLCItem.persistentID) %>" data-link-type="iframe_url"><%= SLCItem.platform_name %></a>
+                    <% } else { %><%= SLCItem.platform_name %><% } %>
+                </td>
+                <td>
+                    <% keywordsArr.forEach((keyword, index) => { %>
+                        <a href="#" class="keyword-link" data-keyword="<%= keyword %>" style="text-decoration: underline; color: #0000EE"><%= keyword %></a><% if (index < keywordsArr.length - 1) { %>, <% } %>
                     <% }); %>
                 </td>
                 <% if (user && isAdmin) { %>

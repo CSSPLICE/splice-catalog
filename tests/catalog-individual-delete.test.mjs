@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
+import { once } from 'node:events';
 import express from 'express';
 import catalogRoutes from '../src/routes/catalog.ts';
 import { AppDataSource } from '../src/db/data-source.ts';
@@ -53,7 +54,8 @@ before(async () => {
   });
   app.use('/catalog', catalogRoutes);
   server = app.listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.once('listening', resolve));
+  // Reject startup errors (e.g. sandbox EPERM), rather than waiting forever.
+  await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
   process.env.baseURL = base;
 });

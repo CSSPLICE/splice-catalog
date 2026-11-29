@@ -1,0 +1,79 @@
+/* Editor-only layout; shared catalog/header and Bootstrap supply the design. */
+.catalog-edit-page .search-content h1.header {
+  margin-bottom: 0.5rem;
+}
+.catalog-edit-field {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.catalog-edit-field > .form-label {
+  padding-top: 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.catalog-edit-control {
+  min-width: 0;
+}
+.catalog-edit-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 38px;
+  background: #fff;
+}
+.catalog-edit-tags [data-tags] {
+  margin: 0 !important;
+  max-width: 100%;
+}
+.catalog-edit-tags [data-tags]:empty {
+  display: none !important;
+}
+.catalog-edit-tags .input-group {
+  flex: 1 1 7rem;
+  width: auto;
+}
+.catalog-edit-tags input {
+  min-width: 0;
+  border: 0;
+  box-shadow: none !important;
+}
+.catalog-edit-tags:focus-within {
+  outline: 2px solid #86b7fe;
+  outline-offset: 1px;
+}
+.catalog-edit-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+}
+.catalog-edit-tag [data-tag-text] {
+  overflow-wrap: anywhere;
+}
+.catalog-edit-tag .btn-close {
+  flex-shrink: 0;
+  font-size: 0.6rem;
+}
+.catalog-edit-control .invalid-feedback:not(:empty) {
+  display: block;
+}
+.catalog-edit-control .catalog-edit-tags:has(.is-invalid) {
+  border-color: #dc3545 !important;
+}
+.catalog-edit-page #catalogEditRecordTitle {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 575px) {
+  .catalog-edit-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+  .catalog-edit-field > .form-label {
+    padding-top: 0;
+  }
+}

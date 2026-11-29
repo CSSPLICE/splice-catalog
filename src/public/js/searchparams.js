@@ -1,6 +1,10 @@
 window.currentItems = [];
 
 document.addEventListener('DOMContentLoaded', function () {
+  const catalogData = JSON.parse(document.getElementById('catalogData').textContent);
+  let allItems = Array.isArray(catalogData.items) ? catalogData.items : [];
+  window.allItems = allItems;
+  window.filterSections = Array.isArray(catalogData.filterSections) ? catalogData.filterSections : [];
   let activeKeyword = null;
   const ontologyDescendantsByLabel = new Map();
 
@@ -24,7 +28,9 @@ document.addEventListener('DOMContentLoaded', function () {
             .map((x) => x.trim())
             .filter(Boolean);
         }
-      } catch {}
+      } catch {
+        // Legacy comma/semicolon-separated keyword strings are handled below.
+      }
     }
 
     return s
@@ -172,22 +178,20 @@ document.addEventListener('DOMContentLoaded', function () {
       tree.forEach(indexOntologyNode);
 
       treeContainers.forEach((container) => {
-        const selectedValues = new Set(
-          (container.dataset.selectedValues || '')
-            .split('|')
-            .map((value) => value.trim())
-            .filter(Boolean),
-        );
+        const selectedValues = new Set(JSON.parse(container.dataset.selectedValues || '[]'));
 
-        container.innerHTML = '';
+        container.replaceChildren();
         container.appendChild(renderOntologyNodes(tree, selectedValues));
       });
 
-      updateResults();
+      updateResults(true);
     } catch (error) {
       console.error('Error loading ontology tree:', error);
       treeContainers.forEach((container) => {
-        container.innerHTML = '<div class="ontology-filter-loading">Unable to load keywords.</div>';
+        const message = document.createElement('div');
+        message.className = 'ontology-filter-loading';
+        message.textContent = 'Unable to load keywords.';
+        container.replaceChildren(message);
       });
     }
   }
@@ -254,7 +258,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function removeDeletedRecord(id) {
     deletedRecordIds.add(id);
-    window.allItems = allItems.filter((item) => String(item.id) !== id);
+    allItems = allItems.filter((item) => String(item.id) !== id);
+    window.allItems = allItems;
     searchResults = searchResults.filter((item) => String(item.id) !== id);
     const filtered = filterItems();
     currentItems = [...filtered];
@@ -352,7 +357,9 @@ document.addEventListener('DOMContentLoaded', function () {
     if (e.target.classList.contains('feature-link')) {
       e.preventDefault();
       const feature = e.target.dataset.feature;
-      const featureCheckbox = form.querySelector(`[data-filter-option="features"][value="${feature}"]`);
+      const featureCheckbox = [...form.querySelectorAll('[data-filter-option="features"]')].find(
+        (input) => input.value === feature,
+      );
       if (featureCheckbox) {
         featureCheckbox.checked = true;
         setFilterSectionExpanded('features', true);
@@ -362,8 +369,16 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   const itemsPerPageSelect = document.getElementById('itemsPerPage');
+  const initialState = new URLSearchParams(window.location.search);
+  if (
+    itemsPerPageSelect &&
+    [...itemsPerPageSelect.options].some((option) => option.value === initialState.get('itemsPerPage'))
+  ) {
+    itemsPerPageSelect.value = initialState.get('itemsPerPage');
+  }
   let ITEMS_PER_PAGE = parseInt(itemsPerPageSelect?.value || '25', 10);
-  let currentPage = 1;
+  const requestedPage = Number(initialState.get('page'));
+  let currentPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
   if (itemsPerPageSelect) {
     itemsPerPageSelect.addEventListener('change', () => {
@@ -403,72 +418,107 @@ document.addEventListener('DOMContentLoaded', function () {
     return filteredItems;
   }
 
-  function renderTable(items, page) {
-    const tableBody = document.querySelector('.table-group-divider');
-    const recordCountEl = document.getElementById('recordCount');
+  // Same legacy URL policy as safeCatalogURL on the server: HTTP(S) or a
+  // site-root-relative URL, with no credentials, controls or backslashes.
+  function safeMetadataURL(value) {
+    if (typeof value !== 'string') return null;
+    const text = value.trim();
+    // eslint-disable-next-line no-control-regex -- deliberately reject ASCII controls in URLs.
+    if (!text || /[\u0000-\u0020\u007f\\]/.test(text) || text.startsWith('//')) return null;
+    if (!/^https?:\/\//i.test(text) && !text.startsWith('/')) return null;
+    try {
+      const url = new URL(text, location.origin);
+      return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? text : null;
+    } catch {
+      return null;
+    }
+  }
 
+  function catalogLink(text, href, className = '') {
+    const link = document.createElement('a');
+    link.href = href;
+    link.className = className;
+    link.textContent = String(text ?? '');
+    return link;
+  }
+
+  function filterLinks(cell, values, kind) {
+    values.forEach((value, index) => {
+      if (index) cell.append(document.createTextNode(', '));
+      const link = catalogLink(value, '#', `${kind}-link`);
+      link.dataset[kind] = value;
+      cell.append(link);
+    });
+  }
+
+  function refreshEditReturnLinks() {
+    const returnTo = location.pathname + location.search + location.hash;
+    tableBody.querySelectorAll('.catalog-row-edit').forEach((link) => {
+      const url = new URL(link.href);
+      url.searchParams.set('returnTo', returnTo);
+      link.href = url.pathname + url.search;
+    });
+  }
+  window.addEventListener('hashchange', refreshEditReturnLinks);
+
+  function renderTable(items, page) {
+    const recordCountEl = document.getElementById('recordCount');
     tableBody.querySelectorAll('.catalog-row-actions-toggle').forEach((toggle) => {
       window.bootstrap?.Dropdown.getInstance(toggle)?.dispose();
     });
-    tableBody.innerHTML = '';
-
+    tableBody.replaceChildren();
     if (!items || items.length === 0) {
-      tableBody.innerHTML = `<tr><td colspan="${rowActionsTemplate ? 7 : 6}" style="text-align: center;">No results found.</td></tr>`;
-      if (recordCountEl) {
-        recordCountEl.textContent = 'Showing 0 results';
-      }
+      const row = document.createElement('tr');
+      const cell = row.insertCell();
+      cell.colSpan = rowActionsTemplate ? 7 : 6;
+      cell.style.textAlign = 'center';
+      cell.textContent = 'No results found.';
+      tableBody.append(row);
+      if (recordCountEl) recordCountEl.textContent = 'Showing 0 results';
       return;
     }
 
     const start = (page - 1) * ITEMS_PER_PAGE;
-    const end = start + ITEMS_PER_PAGE;
-    const paginatedItems = items.slice(start, end);
-
-    let tableHTML = '';
+    const paginatedItems = items.slice(start, start + ITEMS_PER_PAGE);
+    const fragment = document.createDocumentFragment();
     paginatedItems.forEach((item, index) => {
-      const keywords = parseKeywords(item.keywords);
-      const keywordLinks = keywords
-        .map(
-          (kw) =>
-            `<a href="#" class="keyword-link" data-keyword="${kw}" style="text-decoration: underline; color: #0000EE">${kw}</a>`,
-        )
-        .join(', ');
+      const row = document.createElement('tr');
+      row.insertCell().textContent = String(start + index + 1);
+      const titleCell = row.insertCell();
+      titleCell.setAttribute('scope', 'row');
+      const viewLink = catalogLink(item.title, `/catalog/item/${encodeURIComponent(item.id)}`);
+      viewLink.dataset.usageEntryClick = '';
+      viewLink.dataset.catalogType = 'SLC_ITEM';
+      viewLink.dataset.itemIdentifier = encodeURIComponent(item.persistentID);
+      viewLink.style.textDecoration = 'underline';
+      viewLink.style.color = '#0000EE';
+      titleCell.append(viewLink);
+      filterLinks(row.insertCell(), parseFieldValues(item.features), 'feature');
+      const description = document.createElement('span');
+      description.className = 'short-description';
+      const fullDescription = String(item.description ?? '');
+      description.dataset.description = fullDescription;
+      description.style.cursor = 'pointer';
+      const words = fullDescription.trim().split(/\s+/);
+      description.textContent = words.length > 20 ? words.slice(0, 20).join(' ') + '...' : fullDescription;
+      row.insertCell().append(description);
+      const platformCell = row.insertCell();
+      const url = safeMetadataURL(item.iframe_url);
+      if (url) {
+        const platformLink = catalogLink(item.platform_name, url);
+        platformLink.target = '_blank';
+        platformLink.rel = 'noopener noreferrer';
+        platformLink.dataset.usageExternalClick = '';
+        platformLink.dataset.itemPersistentId = encodeURIComponent(item.persistentID);
+        platformLink.dataset.linkType = 'iframe_url';
+        platformCell.append(platformLink);
+      } else platformCell.textContent = String(item.platform_name ?? '');
+      filterLinks(row.insertCell(), parseKeywords(item.keywords), 'keyword');
 
-      const features = parseFieldValues(item.features);
-      const featureLinks = features
-        .map((f) => `<a href="#" class="feature-link" data-feature="${f}">${f}</a>`)
-        .join(', ');
-
-      const rowNumber = (page - 1) * ITEMS_PER_PAGE + index + 1;
-
-      const row = `
-        <tr>
-          <td>${rowNumber}</td>
-          <td scope="row">
-            <a href="/catalog/item/${encodeURIComponent(item.id)}" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="${encodeURIComponent(item.persistentID)}" style="text-decoration: underline; color: #0000EE;">
-              ${item.title}
-            </a>
-          </td>
-          <td>${featureLinks}</td>
-          <td>
-            <span class="short-description" data-description="${item.description || ''}" style="cursor: pointer;">
-              ${(item.description || '').split(' ').slice(0, 20).join(' ')}...
-            </span>
-          </td>
-          <td><a href="${item.iframe_url}" target="_blank" data-usage-external-click data-item-persistent-id="${encodeURIComponent(item.persistentID)}" data-link-type="iframe_url">${item.platform_name}</a></td>
-          <td>${keywordLinks}</td>
-          ${rowActionsTemplate ? '<td class="catalog-row-actions"></td>' : ''}
-        </tr>
-      `;
-      tableHTML += row;
-    });
-
-    tableBody.innerHTML = tableHTML;
-
-    // The server supplies this template only for authenticated administrators.
-    if (rowActionsTemplate) {
-      tableBody.querySelectorAll('.catalog-row-actions').forEach((cell, index) => {
-        const item = paginatedItems[index];
+      // This template is supplied only for authenticated administrators.
+      if (rowActionsTemplate) {
+        const cell = row.insertCell();
+        cell.className = 'catalog-row-actions';
         const actions = rowActionsTemplate.content.cloneNode(true);
         const toggle = actions.querySelector('.catalog-row-actions-toggle');
         const actionId = `catalog-row-actions-${start + index}`;
@@ -478,24 +528,25 @@ document.addEventListener('DOMContentLoaded', function () {
         const view = actions.querySelector('.catalog-row-view');
         view.href = `/catalog/item/${encodeURIComponent(item.id)}`;
         view.dataset.itemIdentifier = encodeURIComponent(item.persistentID);
+        actions.querySelector('.catalog-row-edit').href = `/catalog/item/${encodeURIComponent(item.id)}/edit`;
         const deleteButton = actions.querySelector('.catalog-row-delete');
         deleteButton.dataset.itemId = item.id;
         deleteButton.dataset.itemTitle = item.title;
         deleteButton.dataset.itemPlatform = item.platform_name || '';
-        cell.appendChild(actions);
-      });
-    }
-
-    const startNum = (page - 1) * ITEMS_PER_PAGE + 1;
-    const endNum = Math.min(page * ITEMS_PER_PAGE, items.length);
-
+        cell.append(actions);
+      }
+      fragment.append(row);
+    });
+    tableBody.append(fragment);
+    refreshEditReturnLinks();
     if (recordCountEl) {
-      recordCountEl.textContent = `Showing ${startNum}-${endNum} of ${items.length} results`;
+      recordCountEl.textContent = `Showing ${start + 1}-${Math.min(page * ITEMS_PER_PAGE, items.length)} of ${items.length} results`;
     }
   }
 
   function renderPagination(totalItems) {
-    paginationContainer.innerHTML = '';
+    updateURL(true);
+    paginationContainer.replaceChildren();
     const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
     if (totalPages <= 1) return;
 
@@ -559,7 +610,7 @@ document.addEventListener('DOMContentLoaded', function () {
     paginationContainer.appendChild(ul);
   }
 
-  function updateURL() {
+  function updateURL(replace = false) {
     const searchInput = searchForm.querySelector('input[name="query"]');
     const query = searchInput.value;
     const selectedFilters = getSelectedFilterValues();
@@ -570,19 +621,26 @@ document.addEventListener('DOMContentLoaded', function () {
       values.forEach((value) => params.append(key, value));
     });
     if (activeKeyword) params.set('keyword', activeKeyword);
+    if (currentPage > 1) params.set('page', String(currentPage));
+    if (ITEMS_PER_PAGE !== 25) params.set('itemsPerPage', String(ITEMS_PER_PAGE));
 
-    const newUrl = `${window.location.pathname}?${params.toString()}`;
-    history.pushState({ path: newUrl }, '', newUrl);
+    const queryString = params.toString();
+    const newUrl = `${window.location.pathname}${queryString ? '?' + queryString : ''}${window.location.hash}`;
+    if (newUrl !== window.location.pathname + window.location.search + window.location.hash) {
+      history[replace ? 'replaceState' : 'pushState']({ path: newUrl }, '', newUrl);
+    }
+    refreshEditReturnLinks();
   }
 
-  function updateResults() {
-    currentPage = 1;
+  function updateResults(preservePage = false) {
+    if (!preservePage) currentPage = 1;
     const filtered = filterItems();
+    currentPage = Math.max(1, Math.min(currentPage, Math.ceil(filtered.length / ITEMS_PER_PAGE) || 1));
     currentItems = [...filtered];
     window.currentItems = [...filtered];
     renderTable(filtered, currentPage);
+    updateURL(preservePage);
     renderPagination(filtered.length);
-    updateURL();
   }
 
   document.querySelectorAll('[data-filter-toggle]').forEach((toggle) => {
@@ -625,16 +683,15 @@ document.addEventListener('DOMContentLoaded', function () {
   function debounce(func, delay) {
     let timeout;
     return function (...args) {
-      const context = this;
       clearTimeout(timeout);
-      timeout = setTimeout(() => func.apply(context, args), delay);
+      timeout = setTimeout(() => func.apply(this, args), delay);
     };
   }
 
-  const debouncedSearch = debounce(async (query) => {
+  const debouncedSearch = debounce(async (query, preservePage = false) => {
     if (!query) {
       searchResults = [...allItems];
-      updateResults();
+      updateResults(preservePage);
       return;
     }
 
@@ -643,7 +700,7 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!response.ok) throw new Error('Network response was not ok');
       const data = await response.json();
       searchResults = (data.results || []).filter((item) => !deletedRecordIds.has(String(item.id)));
-      updateResults();
+      updateResults(preservePage);
     } catch (error) {
       console.error('There has been a problem with your fetch operation:', error);
     }
@@ -683,8 +740,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   const initialQuery = new URLSearchParams(window.location.search).get('query');
   if (initialQuery) {
-    debouncedSearch(initialQuery);
+    debouncedSearch(initialQuery, true);
   } else {
-    updateResults();
+    updateResults(true);
   }
 });

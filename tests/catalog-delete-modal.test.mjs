@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import puppeteer from 'puppeteer';
+import { catalogRenderHelpers } from '../src/utils/catalogRendering.ts';
 
 const executablePath = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const bootstrapCache = resolve('node_modules/.cache/usage-dashboard');
@@ -47,6 +48,7 @@ test(
     }
     reset();
     const app = express();
+    Object.assign(app.locals, catalogRenderHelpers);
     app.use(express.json());
     app.set('views', resolve('src/views'));
     app.set('view engine', 'ejs');
@@ -203,6 +205,8 @@ test(
           await button.focus();
           await page.keyboard.press('ArrowDown');
           await page.keyboard.press('ArrowDown');
+          assert.equal(await page.evaluate(() => document.activeElement.classList.contains('catalog-row-edit')), true);
+          await page.keyboard.press('ArrowDown');
           assert.equal(
             await page.evaluate(() => document.activeElement.classList.contains('catalog-row-delete')),
             true,
@@ -254,7 +258,8 @@ test(
           await page.select('#itemsPerPage', '10');
           const links = await page.$$('.pagination-list a');
           await links[1].click();
-          const location = page.url(),
+          await page.waitForFunction(() => new URL(window.location.href).searchParams.get('page') === '2');
+          const location = await page.evaluate(() => window.location.href),
             loads = pageLoads;
           const { record } = await confirmForRow(1);
           await page.screenshot({ path: '/tmp/splice-delete-modal-desktop.png' });

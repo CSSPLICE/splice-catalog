@@ -30,9 +30,9 @@
             <div
               class="ontology-filter-tree"
               data-ontology-tree="<%= section.key %>"
-              data-selected-values="<%= selectedValues.join('|') %>"
+              data-selected-values="<%= JSON.stringify(selectedValues) %>"
             >
-              <div class="ontology-filter-loading">Loading...</div>
+              <div class="ontology-filter-loading"><%= typeof previewOnly !== 'undefined' && previewOnly ? (selectedValues.join(', ') || 'Browse keywords in the catalog.') : 'Loading...' %></div>
             </div>
           <% } else { %>
             <% section.choices.forEach(choice => { %>

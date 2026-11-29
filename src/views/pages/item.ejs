@@ -12,7 +12,7 @@
       max-width: 960px;
   }
 
-  .container {
+  .catalog-item-container {
       max-width: 960px;
       margin: auto;
       padding: 1rem;
@@ -33,7 +33,6 @@
       border: none;
   }
   </style>
-<script type='text/javascript' charset='utf-8' src='splice-parent.js'></script>
 <script>//<![CDATA[
 window.addEventListener('DOMContentLoaded', () => {
   function sendingIframe(event) {
@@ -41,9 +40,6 @@ window.addEventListener('DOMContentLoaded', () => {
       if (f.contentWindow === event.source) return f
     return undefined
   }
-
-  // Connect the existing iframe with message handling
-  const existingIframe = document.getElementById('previewIframe');
 
   window.addEventListener("message", event => {
     const iframe = sendingIframe(event)
@@ -55,7 +51,7 @@ window.addEventListener('DOMContentLoaded', () => {
       pre.textContent += JSON.stringify(event.data) + '\n';
     }
 
-    if (event.data.subject === 'SPLICE.getState') {
+    if (event.data && event.data.subject === 'SPLICE.getState') {
       // TODO Demo state sending?
       const state = null // getStateOfProblem(iframe)
       iframe.contentWindow.postMessage({
@@ -68,8 +64,15 @@ window.addEventListener('DOMContentLoaded', () => {
 })
 //]]></script>
 <body>
-    <div class="container">
-        <h1 class="header"><%= item.exercise_name %></h1>
+    <div class="container catalog-item-container">
+        <% const listValues = value => Array.isArray(value) ? value : (typeof value === 'string' ? value.split(',').filter(Boolean) : []); %>
+        <% const iframeURL = safeCatalogURL(item.iframe_url); %>
+        <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
+          <h1 class="header mb-0"><%= item.title %></h1>
+          <% if (user && isAdmin) { %>
+            <a class="btn btn-sm btn-primary catalog-item-edit" href="/catalog/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(returnTo) %>">Edit</a>
+          <% } %>
+        </div>
         <table class="table table-striped">
             <!-- <thead>
                 <tr>
@@ -120,9 +123,9 @@ window.addEventListener('DOMContentLoaded', () => {
                 <tr>
                     <td>Keywords</td>
                     <td>
-                      <% if (item.keywords && item.keywords.length > 0) { %>
-                        <% item.keywords.forEach((keyword, index) => { %>
-                          <a href="/search?query=<%= encodeURIComponent(keyword) %>" style="text-decoration: underline; color: #0000EE;"><%= keyword %></a><% if (index < item.keywords.length - 1) { %>, <% } %>
+                      <% if (listValues(item.keywords).length > 0) { %>
+                        <% listValues(item.keywords).forEach((keyword, index) => { %>
+                          <a href="/search?query=<%= encodeURIComponent(keyword) %>" style="text-decoration: underline; color: #0000EE;"><%= keyword %></a><% if (index < listValues(item.keywords).length - 1) { %>, <% } %>
                         <% }); %>
                       <% } else { %>
                         —
@@ -145,13 +148,15 @@ window.addEventListener('DOMContentLoaded', () => {
                 </tr>
                 <tr>
                     <td>Iframe URL</td>
-                    <td><a href="<%= item.iframe_url %>" target=_blank data-usage-external-click data-item-persistent-id="<%= encodeURIComponent(item.persistentID) %>" data-link-type="iframe_url"><%= item.iframe_url %></a></td>
+                    <td>
+                      <% if (iframeURL) { %><a href="<%= iframeURL %>" target="_blank" rel="noopener noreferrer" data-usage-external-click data-item-persistent-id="<%= encodeURIComponent(item.persistentID) %>" data-link-type="iframe_url"><%= item.iframe_url %></a><% } else { %><%= item.iframe_url %><% } %>
+                    </td>
                 </tr>
                 <tr>
                   <td>Protocol</td>
                   <td>
                     <% if (item.protocol && item.protocol.length) { %>
-                      <%= item.protocol.join(', ') %>
+                      <%= listValues(item.protocol).join(', ') %>
                     <% } else { %>
                       N/A
                     <% } %>
@@ -162,8 +167,8 @@ window.addEventListener('DOMContentLoaded', () => {
                   <td>Protocol URL</td>
                   <td>
                     <% if (item.protocol_url && item.protocol_url.length) { %>
-                      <% item.protocol_url.forEach(u => { %>
-                        <div><a href="<%= u %>" target="_blank"><%= u %></a></div>
+                      <% listValues(item.protocol_url).forEach(u => { const protocolURL = safeCatalogURL(u); %>
+                        <div><% if (protocolURL) { %><a href="<%= protocolURL %>" target="_blank" rel="noopener noreferrer"><%= u %></a><% } else { %><%= u %><% } %></div>
                       <% }) %>
                     <% } else { %>
                       N/A
@@ -174,7 +179,7 @@ window.addEventListener('DOMContentLoaded', () => {
                   <td>License</td>
                   <td>
                     <% if (item.license) { %>
-                      <a href="<%= item.license %>" target="_blank"><%= item.license %></a>
+                      <% const licenseURL = safeCatalogURL(item.license); if (licenseURL) { %><a href="<%= licenseURL %>" target="_blank" rel="noopener noreferrer"><%= item.license %></a><% } else { %><%= item.license %><% } %>
                     <% } else { %>
                       N/A
                     <% } %>
@@ -183,13 +188,13 @@ window.addEventListener('DOMContentLoaded', () => {
                 <tr>
                   <td>Programming Language</td>
                   <td>
-                    <%= (item.programming_language || []).join(', ') %>
+                    <%= listValues(item.programming_language).join(', ') %>
                   </td>
                 </tr>
                 <tr>
                   <td>Natural Language</td>
                   <td>
-                    <%= (item.natural_language || []).join(', ') %>
+                    <%= listValues(item.natural_language).join(', ') %>
                   </td>
                 </tr>
             </tbody>
@@ -197,7 +202,11 @@ window.addEventListener('DOMContentLoaded', () => {
           <!-- Iframe with border -->
           <div class="iframe-preview" style="border: 2px solid #ccc; padding: 10px; margin-top: 20px; border-radius: 5px;">
             <h4>Preview</h4>
-            <iframe id="previewIframe" src="<%= item.iframe_url %>" width="100%" style="min-height: 670px;" allowfullscreen></iframe>
+            <% if (iframeURL) { %>
+              <iframe id="previewIframe" title="Preview of <%= item.title %>" src="<%= iframeURL %>" width="100%" style="min-height: 670px;" allowfullscreen></iframe>
+            <% } else { %>
+              <p class="text-muted">Preview unavailable: this record does not contain a supported web URL.</p>
+            <% } %>
         </div>
         <%# Only show SPLICE protocol if the item supports it %>
         <% if (item.protocol && item.protocol.includes("SPLICE")) { %>

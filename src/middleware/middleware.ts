@@ -5,6 +5,12 @@ export const enum roles {
   contributor = 'contributor',
 }
 
+/** Shared by endpoint authorization and public administrative-control visibility. */
+export function hasRole(req: Request, role: roles): boolean {
+  const claim = req.oidc?.user?.['https://roles'];
+  return Boolean(req.oidc?.isAuthenticated() && Array.isArray(claim) && claim.includes(role));
+}
+
 /**
  * Middleware wrapper to check role of client in accessing routes
  *
@@ -16,12 +22,11 @@ export const enum roles {
  */
 export function checkRole(role: roles): (req: Request, res: Response, next: NextFunction) => void {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.oidc.isAuthenticated()) {
+    if (!req.oidc?.isAuthenticated()) {
       res.status(401).send('Login Required');
       return;
     }
-    const rolesClaim = req.oidc?.user?.['https://roles'] as string[] | undefined;
-    if (rolesClaim?.includes(role)) {
+    if (hasRole(req, role)) {
       next();
     } else res.status(403).send(`Role ${role} required to access resource`);
   };

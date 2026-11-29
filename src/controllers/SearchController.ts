@@ -6,6 +6,8 @@ import { dataset_catalog } from '../db/entities/DatasetCatalog.js';
 import { meilisearchService } from '../services/MeilisearchService.js';
 import { SearchStatisticsService } from '../services/SearchStatisticsService.js';
 import { parseSearchQuery } from '../utils/searchQuery.js';
+import { catalogRenderHelpers } from '../utils/catalogRendering.js';
+import { catalogReturnPath } from '../utils/catalogNavigation.js';
 
 const searchStatisticsService = new SearchStatisticsService();
 
@@ -31,6 +33,7 @@ const FILTER_FIELDS = [
 
 type FilterFieldConfig = (typeof FILTER_FIELDS)[number];
 type SelectedFilters = Record<string, string[]>;
+type FilterableCatalogItem = Partial<Record<FilterFieldConfig['itemField'] | 'author', unknown>>;
 
 const normalizeStringArray = (value: unknown): string[] => {
   if (!value) return [];
@@ -52,23 +55,24 @@ const normalizeStringArray = (value: unknown): string[] => {
   return [];
 };
 
-const getSelectedFilterValues = (req: Request, field: FilterFieldConfig): string[] => {
-  const rawValues = [req.query[field.key], ...field.legacyQueryKeys.map((key) => req.query[key])].filter(Boolean);
+const getSelectedFilterValues = (query: Request['query'], field: FilterFieldConfig): string[] => {
+  const rawValues = [query[field.key], ...field.legacyQueryKeys.map((key) => query[key])].filter(Boolean);
   return rawValues.flatMap((value) => normalizeStringArray(value));
 };
 
-const normalizeCatalogItem = (item: any) => {
-  item.keywords = normalizeStringArray(item.keywords);
-  item.features = normalizeStringArray(item.features);
-  item.author = normalizeStringArray(item.author);
-  item.institution = normalizeStringArray(item.institution);
-  item.natural_language = normalizeStringArray(item.natural_language);
-  item.programming_language = normalizeStringArray(item.programming_language);
+const normalizeCatalogItem = (item: object) => {
+  const fields = item as FilterableCatalogItem;
+  fields.keywords = normalizeStringArray(fields.keywords);
+  fields.features = normalizeStringArray(fields.features);
+  fields.author = normalizeStringArray(fields.author);
+  fields.institution = normalizeStringArray(fields.institution);
+  fields.natural_language = normalizeStringArray(fields.natural_language);
+  fields.programming_language = normalizeStringArray(fields.programming_language);
   return item;
 };
 
-const getItemFilterValues = (item: any, field: FilterFieldConfig): string[] => {
-  return normalizeStringArray(item[field.itemField]);
+const getItemFilterValues = (item: object, field: FilterFieldConfig): string[] => {
+  return normalizeStringArray((item as FilterableCatalogItem)[field.itemField]);
 };
 
 export class SearchController {
@@ -76,10 +80,10 @@ export class SearchController {
     const { query, error: queryError } = parseSearchQuery(req.query.query);
     if (queryError) return res.status(400).send(queryError);
     const selectedFilters: SelectedFilters = Object.fromEntries(
-      FILTER_FIELDS.map((field) => [field.key, getSelectedFilterValues(req, field)]),
+      FILTER_FIELDS.map((field) => [field.key, getSelectedFilterValues(req.query, field)]),
     );
 
-    let search_data: any[] = [];
+    let search_data: object[] = [];
 
     try {
       if (query) {
@@ -104,7 +108,24 @@ export class SearchController {
       });
     }
 
-    const allCatalogItems = (await AppDataSource.getRepository(slc_item_catalog).find()).map(normalizeCatalogItem);
+    const { filterSections } = await this.getFilterContext(req.query);
+
+    res.render('pages/search', {
+      ...catalogRenderHelpers,
+      catalogReturnTo: catalogReturnPath(req.originalUrl || '/catalog'),
+      results: search_data,
+      currentPage: 1,
+      totalPages: 1,
+      query,
+      selectedFilters,
+      filterSections,
+      title: 'Search Results',
+    });
+  }
+
+  // Reuse the public catalog's sidebar data for its read-only editor preview.
+  async getFilterContext(query: Request['query']) {
+    const allCatalogItems = await AppDataSource.getRepository(slc_item_catalog).find();
     const filterSections = FILTER_FIELDS.map((field) => {
       const choices = [
         ...new Set(allCatalogItems.flatMap((item) => getItemFilterValues(item, field)).filter(Boolean)),
@@ -122,15 +143,12 @@ export class SearchController {
       };
     });
 
-    res.render('pages/search', {
-      results: search_data,
-      currentPage: 1,
-      totalPages: 1,
-      query,
-      selectedFilters,
+    return {
       filterSections,
-      title: 'Search Results',
-    });
+      selectedFilters: Object.fromEntries(
+        FILTER_FIELDS.map((field) => [field.key, getSelectedFilterValues(query, field)]),
+      ),
+    };
   }
 
   searchCatalogAPI(req: Request, res: Response) {

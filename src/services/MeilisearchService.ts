@@ -16,10 +16,14 @@ export class MeilisearchService {
     this.index = this.client.index('catalog');
   }
 
-  async indexCatalogItems(items: any[]) {
+  async indexCatalogItems(items: object[], waitForCompletion = false) {
     try {
       const task = await this.index.addDocuments(items, { primaryKey: 'id' });
       console.log(`Meilisearch: Indexing task submitted. Task ID: ${task.taskUid}`);
+      if (waitForCompletion) {
+        const completed = await this.client.tasks.waitForTask(task.taskUid, { timeout: 10000, interval: 100 });
+        if (completed.status !== 'succeeded') throw new Error('Meilisearch indexing task did not succeed');
+      }
       return task;
     } catch (error) {
       console.error('Meilisearch: Error indexing documents:', error);
@@ -50,8 +54,8 @@ export class MeilisearchService {
     try {
       await this.client.deleteIndex(indexName);
       console.log(`Meilisearch: Index "${indexName}" deleted`);
-    } catch (error: any) {
-      if (error.code !== 'index_not_found') throw error;
+    } catch (error) {
+      if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'index_not_found') throw error;
     }
   }
 
