@@ -1,5 +1,5 @@
 <!-- TABLE FILE LOADED -->
-<% if (user && isAdmin) { %><div class="catalog-table-scroll" role="region" aria-label="Catalog records, scroll horizontally on small screens" tabindex="0"><% } %>
+<div class="catalog-table-scroll" role="region" aria-label="Catalog records, scroll horizontally on small screens" tabindex="0">
 <table class="table table-striped">
     <%
         const truncateWords = (s, n = 20) => {
@@ -75,7 +75,7 @@
     <% } %>
     </tbody>
 </table>
-<% if (user && isAdmin) { %></div><% } %>
+</div>
 <% if (user && isAdmin) { %>
     <template id="catalogRowActionsTemplate">
         <%- include('../partials/catalog-row-actions', { item: { id: '', title: '', persistentID: '' }, actionId: '' }) %>

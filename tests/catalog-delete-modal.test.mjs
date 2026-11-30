@@ -204,7 +204,15 @@ test(
         assert.equal(await page.evaluate(() => window.currentItems.length), 0);
         await page.goto(base + '/catalog?features=Practice', { waitUntil: 'load' });
         await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 15'));
-        await page.click('input[value="Practice"]');
+        await page.click('#catalogFiltersToggle');
+        await page.waitForSelector('#catalogFilterDrawer.show');
+        await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
+        await page.$eval('input[value="Practice"]', (node) => node.closest('label').click());
+        await page.click('#catalogFilterDrawer .btn-close');
+        await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+        await page.waitForFunction(
+          () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+        );
         await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 30'));
         assert.equal(await page.evaluate(() => window.currentItems.length), 30);
       });
@@ -212,8 +220,15 @@ test(
         reset();
         await open();
         holdFilter = true;
-        await page.click('[data-filter-toggle="features"]');
-        await page.click('input[value="Practice"]');
+        await page.click('#catalogFiltersToggle');
+        await page.waitForSelector('#catalogFilterDrawer.show');
+        await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
+        await page.$eval('input[value="Practice"]', (node) => node.closest('label').click());
+        await page.click('#catalogFilterDrawer .btn-close');
+        await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+        await page.waitForFunction(
+          () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+        );
         for (let count = 0; !pendingFilter && count < 100; count++) await delay(10);
         assert.ok(pendingFilter);
         const latest = page.waitForResponse(
@@ -221,7 +236,15 @@ test(
             response.url().startsWith(base + '/search/results?') &&
             !new URL(response.url()).searchParams.has('features'),
         );
-        await page.click('input[value="Practice"]');
+        await page.click('#catalogFiltersToggle');
+        await page.waitForSelector('#catalogFilterDrawer.show');
+        await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
+        await page.$eval('input[value="Practice"]', (node) => node.closest('label').click());
+        await page.click('#catalogFilterDrawer .btn-close');
+        await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+        await page.waitForFunction(
+          () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+        );
         await latest;
         pendingFilter();
         await page.waitForNetworkIdle({ idleTime: 100 });
@@ -297,8 +320,15 @@ test(
           await open();
           await page.type('#query', 'traversal');
           await page.waitForResponse((r) => r.url().includes('/search/results?terms=traversal'));
-          await page.click('[data-filter-toggle="features"]');
-          await page.click('input[value="Practice"]');
+          await page.click('#catalogFiltersToggle');
+          await page.waitForSelector('#catalogFilterDrawer.show');
+          await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
+          await page.$eval('input[value="Practice"]', (node) => node.closest('label').click());
+          await page.click('#catalogFilterDrawer .btn-close');
+          await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+          await page.waitForFunction(
+            () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+          );
           await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 15'));
           await page.select('#itemsPerPage', '10');
           const links = await page.$$('.pagination-list a');

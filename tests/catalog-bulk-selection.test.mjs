@@ -19,7 +19,7 @@ import { hasRole } from '../src/middleware/middleware.ts';
 
 const chrome = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const cache = resolve('node_modules/.cache/usage-dashboard');
-const screenshots = '/tmp/splice-bulk-ui';
+const screenshots = '/tmp/splice-filter-drawer';
 
 test(
   'bulk deletion UI uses authoritative matching, frozen previews and search-only recovery',
@@ -329,14 +329,39 @@ test(
         await page.waitForFunction(() => !document.getElementById('recordCount').textContent.includes('0-0'));
       }
       const count = () => page.$eval('#catalogBulkDelete', (node) => Number(node.textContent.match(/\((\d+)\)/)[1]));
-      async function filter(key, value) {
+      async function openDrawer() {
+        await page.click('#catalogFiltersToggle');
+        await page.waitForSelector('#catalogFilterDrawer.show');
+        await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
+      }
+      async function closeDrawer() {
+        await page.click('#catalogFilterDrawer .btn-close');
+        await page.waitForSelector('#catalogFilterDrawer.show', { hidden: true });
+        await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+        await page.waitForFunction(
+          () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+        );
+      }
+      async function chooseFilter(key, value) {
         await page.$eval(`[data-filter-options="${key}"]`, (node) => {
           node.style.display = '';
         });
         const response = page.waitForResponse((result) => result.url().startsWith(base + '/search/results?'));
-        await page.click(`[data-filter-option="${key}"][value="${value}"]`);
+        const checkbox = await page.$(`[data-filter-option="${key}"][value="${value}"]`);
+        await (await checkbox.$('xpath/..')).click();
         await response;
-        await page.waitForFunction(() => !document.getElementById('catalogSelectPage').disabled);
+        await page.waitForFunction(() => !document.getElementById('catalogShowResults').disabled);
+      }
+      async function filter(key, value) {
+        await openDrawer();
+        await chooseFilter(key, value);
+        await closeDrawer();
+      }
+      async function selectMatching() {
+        if (await page.$eval('#catalogSelectionBar', (node) => node.hidden)) {
+          await page.click('.catalog-select-record');
+        }
+        await page.click('#catalogSelectMatching');
       }
       async function action() {
         await page.click('#catalogBulkDelete');
@@ -402,6 +427,165 @@ test(
         assert.equal(previews.length, 0);
         assert.equal(executions.length, 0);
       });
+      await t.test(
+        'drawer uses full table width and closes with keyboard, close button and backdrop without changing selection',
+        async () => {
+          reset();
+          await open();
+          assert.equal(await page.$('.search-sidebar'), null);
+          assert.equal(await page.$eval('#catalogSelectionBar', (node) => node.hidden), true);
+          const widths = await page.evaluate(() => ({
+            content: document.querySelector('.search-content').getBoundingClientRect().width,
+            table: document.querySelector('.catalog-table-scroll').getBoundingClientRect().width,
+          }));
+          assert.ok(widths.content > 1200 && Math.abs(widths.content - widths.table) < 1);
+          await page.screenshot({ path: screenshots + '/desktop-closed.png' });
+          await page.click('#catalogSelectPage');
+          await openDrawer();
+          await page.screenshot({ path: screenshots + '/desktop-open.png' });
+          assert.equal(await page.$eval('#catalogFiltersToggle', (node) => node.getAttribute('aria-expanded')), 'true');
+          for (let i = 0; i < 8; i++) {
+            await page.keyboard.press('Tab');
+            assert.equal(
+              await page.evaluate(() =>
+                document.getElementById('catalogFilterDrawer').contains(document.activeElement),
+              ),
+              true,
+            );
+          }
+          await closeDrawer();
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'catalogFiltersToggle');
+          await openDrawer();
+          await page.keyboard.press('Escape');
+          await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+          await page.waitForFunction(
+            () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+          );
+          await openDrawer();
+          await page.mouse.click(1000, 500);
+          await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+          await page.waitForFunction(
+            () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+          );
+          assert.equal(await count(), 25);
+          assert.equal(previews.length, 0);
+          assert.equal(executions.length, 0);
+        },
+      );
+      await t.test(
+        'live drawer chips, active indicators, removal and Clear all share existing filter semantics',
+        async () => {
+          reset();
+          await open();
+          await openDrawer();
+          await chooseFilter('tools', 'OpenDSA');
+          assert.equal(await page.$eval('#catalogShowResults', (node) => node.textContent), 'Show 42 results');
+          await chooseFilter('tools', 'CodeCheck');
+          await chooseFilter('features', 'Practice');
+          assert.equal(await page.$eval('#catalogShowResults', (node) => node.textContent), 'Show 31 results');
+          assert.equal(await page.$eval('#catalogFiltersLabel', (node) => node.textContent), 'Filters (3)');
+          await page.click('#catalogShowResults');
+          await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+          await page.waitForFunction(
+            () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+          );
+          await page.click('[data-filter-key="tools"][data-filter-value="CodeCheck"]');
+          await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 21'));
+          assert.equal(await page.$eval('#catalogFiltersLabel', (node) => node.textContent), 'Filters (2)');
+          assert.equal(
+            await page.$eval('[data-filter-option="tools"][value="CodeCheck"]', (node) => node.checked),
+            false,
+          );
+          await openDrawer();
+          assert.equal(await page.$eval('[data-filter-option="tools"][value="OpenDSA"]', (node) => node.checked), true);
+          await page.click('#catalogClearFilters');
+          await page.waitForFunction(
+            () => document.getElementById('catalogShowResults').textContent === 'Show 62 results',
+          );
+          assert.equal(await page.$eval('#catalogActiveFilters', (node) => node.hidden), true);
+          assert.equal(await page.$$eval('[data-filter-option]:checked', (nodes) => nodes.length), 0);
+          await closeDrawer();
+          assert.equal(new URL(page.url()).searchParams.has('tools'), false);
+        },
+      );
+      await t.test(
+        'unknown URL filters and clicked keywords remain removable without flattening ontology',
+        async () => {
+          reset();
+          await open('/catalog?tools=Missing');
+          assert.equal(await page.$eval('#catalogShowResults', (node) => node.textContent), 'Show 0 results');
+          await page.click('[data-filter-key="tools"][data-filter-value="Missing"]');
+          await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 62'));
+          await page.click('tbody .keyword-link');
+          await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 31'));
+          await page.click('[data-filter-key="keyword"]');
+          await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 62'));
+          await openDrawer();
+          assert.ok(await page.$('.ontology-filter-node .ontology-filter-children .ontology-filter-node'));
+          await closeDrawer();
+        },
+      );
+      await t.test('public and contributor users can filter and remove chips without administrative UI', async () => {
+        for (const role of ['guest', 'contributor']) {
+          reset();
+          await open('/catalog', role);
+          await filter('tools', 'CodeCheck');
+          assert.equal(await page.$eval('#catalogFiltersLabel', (node) => node.textContent), 'Filters (1)');
+          assert.match(await page.$eval('#recordCount', (node) => node.textContent), /of 20/);
+          assert.equal(
+            await page.$(
+              '#catalogBulkDelete, #catalogSelectionBar, .catalog-select-record, .catalog-row-actions-toggle, #catalogDeleteModal',
+            ),
+            null,
+          );
+          await page.click('.catalog-active-filter');
+          await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 62'));
+          assert.equal(await page.$eval('#catalogActiveFilters', (node) => node.hidden), true);
+        }
+      });
+      await t.test('contextual matching checkbox selects every filtered page and hides after clearing', async () => {
+        reset();
+        await open('/catalog?tools=OpenDSA');
+        assert.equal(await page.$eval('#catalogSelectionBar', (node) => node.hidden), true);
+        await page.click('#catalogSelectPage');
+        assert.equal(await count(), 25);
+        assert.equal(await page.$eval('#catalogSelectionBar', (node) => node.hidden), false);
+        assert.equal(await page.$eval('#catalogSelectMatching', (node) => node.indeterminate), true);
+        await selectMatching();
+        assert.equal(await count(), 42);
+        assert.equal(await page.$eval('#catalogSelectMatching', (node) => node.checked), true);
+        await page.screenshot({ path: screenshots + '/desktop-selection.png' });
+        await selectMatching();
+        assert.equal(await count(), 0);
+        assert.equal(await page.$eval('#catalogSelectionBar', (node) => node.hidden), true);
+        await page.click('.catalog-select-record');
+        await page.click('#catalogClearSelection');
+        assert.equal(await page.$eval('#catalogSelectionBar', (node) => node.hidden), true);
+        assert.equal(executions.length, 0);
+      });
+      await t.test('mobile drawer scrolls, traps focus and returns to a usable full-width catalog', async () => {
+        reset();
+        await open('/catalog?tools=OpenDSA', 'admin', 390);
+        await page.setViewport({ width: 390, height: 740 });
+        await page.screenshot({ path: screenshots + '/mobile-closed.png', fullPage: true });
+        await openDrawer();
+        await page.screenshot({ path: screenshots + '/mobile-open.png' });
+        const bounds = await page.$eval('#catalogFilterDrawer', (node) => ({
+          width: node.getBoundingClientRect().width,
+          scrolls:
+            node.querySelector('.offcanvas-body').scrollHeight > node.querySelector('.offcanvas-body').clientHeight,
+        }));
+        assert.ok(bounds.width <= 390 && bounds.scrolls);
+        await page.$eval('#catalogShowResults', (node) => node.scrollIntoView());
+        await page.click('#catalogShowResults');
+        await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+        await page.waitForFunction(
+          () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+        );
+        await page.click('#catalogSelectPage');
+        await page.screenshot({ path: screenshots + '/mobile-selection.png' });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      });
       await t.test('button counts follow manual, page and all-page selections at catalog scale', async () => {
         reset();
         rows = new Map(
@@ -422,7 +606,7 @@ test(
         assert.deepEqual(previews.at(-1), { scope: 'selected', ids: Array.from({ length: 100 }, (_, i) => i + 1) });
         assert.equal(await page.$eval('#catalogBulkAcknowledgement', (node) => node.hidden), true);
         await close();
-        await page.click('#catalogSelectMatching');
+        await selectMatching();
         assert.equal(await count(), 462);
         await action();
         await modal();
@@ -475,31 +659,31 @@ test(
         async () => {
           reset();
           await open();
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 62);
           await filter('tools', 'OpenDSA');
           assert.equal(await count(), 0);
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 42);
           await filter('tools', 'CodeCheck');
           assert.equal(await count(), 0);
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 62);
           await filter('features', 'Practice');
           assert.equal(await count(), 0);
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 31);
           await filter('natural_language', 'English');
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 21);
           await filter('programming_language', 'Java');
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 21);
           await filter('institution', 'Virginia Tech');
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 21);
           await filter('keywords', 'Trees');
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 21);
           assert.equal(executions.length, 0);
         },
@@ -511,7 +695,7 @@ test(
         await page.click('tbody .keyword-link');
         await page.waitForFunction(() => !document.getElementById('catalogSelectPage').disabled);
         assert.equal(await count(), 0);
-        await page.click('#catalogSelectMatching');
+        await selectMatching();
         await action();
         await modal();
         assert.equal(previews.at(-1).scope, 'selected');
@@ -534,9 +718,10 @@ test(
           await open('/catalog?query=Traversal');
           assert.equal(await page.$eval('#catalogSelectMatching', (node) => node.disabled), true);
           assert.equal(await page.$eval('#catalogBulkDelete', (node) => node.disabled), true);
+          await page.click('.catalog-select-record');
           await page.click('#catalogVerifyMatching');
           await page.waitForFunction(() => !document.getElementById('catalogSelectMatching').disabled);
-          await page.click('#catalogSelectMatching');
+          await selectMatching();
           assert.equal(await count(), 61);
           await action();
           await modal();
@@ -552,6 +737,7 @@ test(
         reset();
         ceiling = 40;
         await open('/catalog?query=Traversal');
+        await page.click('.catalog-select-record');
         await page.click('#catalogVerifyMatching');
         await feedback('Deletion preview unavailable');
         assert.equal(await page.$eval('#catalogSelectMatching', (node) => node.disabled), true);
@@ -613,11 +799,11 @@ test(
       await t.test('clearing filters and selecting everything requires the exact typed acknowledgement', async () => {
         reset();
         await open('/catalog?tools=OpenDSA');
-        await page.click('#catalogSelectMatching');
+        await selectMatching();
         assert.equal(await count(), 42);
         await filter('tools', 'OpenDSA');
         assert.equal(await count(), 0);
-        await page.click('#catalogSelectMatching');
+        await selectMatching();
         assert.equal(await count(), 62);
         await action();
         await modal();
@@ -753,7 +939,7 @@ test(
       await t.test('matching execution preserves active filters and refreshes available filter values', async () => {
         reset();
         await open('/catalog?tools=CodeCheck');
-        await page.click('#catalogSelectMatching');
+        await selectMatching();
         await action();
         await modal();
         assert.match(await page.$eval('#catalogDeleteTitle', (node) => node.textContent), /20 records/);
@@ -775,7 +961,7 @@ test(
       await t.test('newly appearing records are not selected and page deselection retains off-page IDs', async () => {
         reset();
         await open();
-        await page.click('#catalogSelectMatching');
+        await selectMatching();
         rows.set(63, { ...clone(seed[0]), id: 63, persistentID: 'urn:fixture:63' });
         await page.$eval('#searchForm', (node) =>
           node.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
@@ -825,7 +1011,7 @@ test(
       await t.test('desktop and mobile layouts preserve the approved blue selection and danger controls', async () => {
         reset();
         await open('/catalog?tools=OpenDSA');
-        await page.click('#catalogSelectMatching');
+        await selectMatching();
         await action();
         await modal();
         await close();

@@ -72,13 +72,9 @@ document.addEventListener('DOMContentLoaded', function () {
   function setFilterSectionExpanded(key, isExpanded) {
     const toggle = document.querySelector(`[data-filter-toggle="${key}"]`);
     const optionsContainer = document.querySelector(`[data-filter-options="${key}"]`);
-    const caret = toggle?.querySelector('.filter-section-caret');
 
     if (toggle) {
       toggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-    }
-    if (caret) {
-      caret.textContent = isExpanded ? 'v' : '>';
     }
     if (optionsContainer) {
       optionsContainer.style.display = isExpanded ? '' : 'none';
@@ -180,6 +176,87 @@ document.addEventListener('DOMContentLoaded', function () {
   let searchResults = [...allItems];
 
   const form = document.getElementById('filterForm');
+  const filterDrawer = document.getElementById('catalogFilterDrawer');
+  const activeFilterChips = document.getElementById('catalogActiveFilters');
+  let filterResultsLoading = true;
+  let filterResultsError = false;
+
+  function syncFilterPresentation() {
+    const selected = getSelectedFilterValues();
+    const filters = (window.filterSections || []).flatMap((section) =>
+      (selected[section.key] || []).map((value) => ({ key: section.key, label: section.label, value })),
+    );
+    if (activeKeyword) filters.push({ key: 'keyword', label: 'Keyword', value: activeKeyword });
+    document.getElementById('catalogFiltersLabel').textContent =
+      `Filters${filters.length ? ` (${filters.length})` : ''}`;
+    activeFilterChips.replaceChildren();
+    filters.forEach(({ key, label, value }) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'catalog-active-filter';
+      chip.dataset.filterKey = key;
+      chip.dataset.filterValue = value;
+      chip.setAttribute('aria-label', `Remove ${label}: ${value}`);
+      chip.append(document.createTextNode(`${label}: ${value}`));
+      const remove = document.createElement('span');
+      remove.textContent = '×';
+      remove.setAttribute('aria-hidden', 'true');
+      chip.append(remove);
+      activeFilterChips.append(chip);
+    });
+    activeFilterChips.hidden = filters.length === 0;
+    document.getElementById('catalogClearFilters').disabled = filters.length === 0;
+    form.querySelectorAll('[data-ontology-tree]').forEach((tree) => {
+      tree.dataset.selectedValues = JSON.stringify(selected[tree.dataset.ontologyTree] || []);
+    });
+    const show = document.getElementById('catalogShowResults');
+    show.disabled = filterResultsLoading || filterResultsError;
+    show.textContent = filterResultsLoading
+      ? 'Loading results…'
+      : filterResultsError
+        ? 'Results unavailable'
+        : `Show ${currentItems.length} results`;
+  }
+
+  function removeFilter(key, value) {
+    if (key === 'keyword') activeKeyword = null;
+    else {
+      const selected = getSelectedFilterValues();
+      catalogData.selectedFilters = { ...selected, [key]: selected[key].filter((entry) => entry !== value) };
+      form.querySelectorAll('[data-filter-option]').forEach((checkbox) => {
+        if (checkbox.dataset.filterOption === key && checkbox.value === value) checkbox.checked = false;
+      });
+    }
+  }
+
+  activeFilterChips.addEventListener('click', (event) => {
+    const chip = event.target.closest('.catalog-active-filter');
+    if (!chip) return;
+    removeFilter(chip.dataset.filterKey, chip.dataset.filterValue);
+    // The removed button no longer exists after repainting the active chips.
+    document.getElementById('catalogFiltersToggle').focus();
+    void updateResults();
+  });
+  document.getElementById('catalogClearFilters').addEventListener('click', () => {
+    catalogData.selectedFilters = Object.fromEntries((window.filterSections || []).map(({ key }) => [key, []]));
+    form.querySelectorAll('[data-filter-option]').forEach((checkbox) => {
+      checkbox.checked = false;
+    });
+    activeKeyword = null;
+    void updateResults();
+  });
+  filterDrawer.addEventListener('show.bs.offcanvas', () => {
+    positionFilterDrawer();
+    document.getElementById('catalogFiltersToggle').setAttribute('aria-expanded', 'true');
+  });
+  filterDrawer.addEventListener('hide.bs.offcanvas', () => {
+    document.getElementById('catalogFiltersToggle').setAttribute('aria-expanded', 'false');
+  });
+  function positionFilterDrawer() {
+    const headerBottom = document.querySelector('.site-header')?.getBoundingClientRect().bottom || 0;
+    document.body.style.setProperty('--catalog-drawer-top', `${Math.max(0, headerBottom)}px`);
+  }
+  window.addEventListener('resize', positionFilterDrawer);
   const tableBody = document.querySelector('.table-group-divider');
   const rowActionsTemplate = document.getElementById('catalogRowActionsTemplate');
   const paginationContainer = document.querySelector('.pagination');
@@ -322,9 +399,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const all = document.getElementById('catalogSelectMatching');
     const matchingSelected = matched?.filter((id) => selectedRecordIds.has(id)).length || 0;
     all.checked = Boolean(matched?.length && matchingSelected === matched.length);
-    all.indeterminate = Boolean(matched && matchingSelected > 0 && matchingSelected < matched.length);
+    all.indeterminate = matched
+      ? matchingSelected > 0 && matchingSelected < matched.length
+      : selectedRecordIds.size > 0;
     all.disabled = unavailable || !matched?.length;
-    document.getElementById('catalogMatchingCount').textContent = matched ? ` (${matched.length})` : '';
+    document.getElementById('catalogSelectionBar').hidden = selectedRecordIds.size === 0;
+    document.getElementById('catalogMatchingCount').textContent = matched ? String(matched.length) : '';
     document.getElementById('catalogClearSelection').disabled = unavailable || selectedRecordIds.size === 0;
     document.getElementById('catalogBulkDelete').disabled = unavailable || selectedRecordIds.size === 0;
     document.getElementById('catalogBulkDeleteLabel').textContent = `Delete records (${selectedRecordIds.size})`;
@@ -581,12 +661,15 @@ document.addEventListener('DOMContentLoaded', function () {
         const label = document.createElement('label');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
-        checkbox.className = 'filter-option-input';
+        label.className = 'catalog-filter-chip';
+        checkbox.className = 'filter-option-input visually-hidden';
         checkbox.name = section.key;
         checkbox.dataset.filterOption = section.key;
         checkbox.value = choice;
         checkbox.checked = (selected[section.key] || []).includes(choice);
-        label.append(checkbox, document.createTextNode(' ' + choice));
+        const text = document.createElement('span');
+        text.textContent = choice;
+        label.append(checkbox, text);
         container.append(label);
       });
     });
@@ -886,6 +969,7 @@ document.addEventListener('DOMContentLoaded', function () {
     renderTable(filtered, currentPage);
     renderPagination(filtered.length);
     syncBulkControls();
+    syncFilterPresentation();
   }
 
   async function deleteCatalogRow() {
@@ -1255,6 +1339,7 @@ document.addEventListener('DOMContentLoaded', function () {
     renderTable(filtered, currentPage);
     updateURL(replaceHistory);
     renderPagination(filtered.length);
+    syncFilterPresentation();
   }
 
   document.querySelectorAll('[data-filter-toggle]').forEach((toggle) => {
@@ -1301,6 +1386,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
   async function updateResults(preservePage = false) {
     invalidateSearch();
+    filterResultsLoading = true;
+    filterResultsError = false;
+    syncFilterPresentation();
     if (bulkEnabled) {
       observeCriteria();
       invalidateBulkPreview();
@@ -1322,6 +1410,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const data = await response.json();
       if (request !== searchRequest) return false;
       if (!Array.isArray(data.results)) throw new Error('Invalid catalog search response');
+      filterResultsLoading = false;
       searchResults = data.results.filter((item) => !deletedRecordIds.has(String(item.id)));
       if (bulkEnabled) {
         acceptedCriteriaKey = criteriaKey();
@@ -1343,6 +1432,9 @@ document.addEventListener('DOMContentLoaded', function () {
       if (request !== searchRequest || error.name === 'AbortError') return false;
       console.error('Unable to retrieve catalog results:', error);
       document.getElementById('recordCount').textContent = 'Unable to load results. Please try again.';
+      filterResultsLoading = false;
+      filterResultsError = true;
+      syncFilterPresentation();
       if (bulkEnabled) {
         scopeComplete = false;
         matchingVerification = null;
@@ -1363,6 +1455,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   searchInput.addEventListener('input', (e) => {
     invalidateSearch();
+    filterResultsLoading = true;
+    syncFilterPresentation();
     if (bulkEnabled) {
       observeCriteria();
       searchLoading = true;

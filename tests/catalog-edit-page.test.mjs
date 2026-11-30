@@ -663,8 +663,15 @@ test(
         await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('of 80'));
         await page.type('#query', 'Trees');
         await page.waitForResponse((response) => response.url().includes('/search/results?terms=Trees'));
-        await page.click('[data-filter-toggle="features"]');
-        await page.click('[data-filter-option="features"][value="Practice"]');
+        await page.click('#catalogFiltersToggle');
+        await page.waitForSelector('#catalogFilterDrawer.show');
+        await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
+        await page.$eval('[data-filter-option="features"][value="Practice"]', (node) => node.closest('label').click());
+        await page.click('#catalogFilterDrawer .btn-close');
+        await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
+        await page.waitForFunction(
+          () => getComputedStyle(document.getElementById('catalogFilterDrawer')).visibility === 'hidden',
+        );
         await page.select('#itemsPerPage', '10');
         await page.evaluate(() =>
           [...document.querySelectorAll('.pagination-list a')].find((link) => link.textContent === '2').click(),

@@ -4,14 +4,18 @@
   <link rel="stylesheet" href="/css/style.css">
   <%- include('../partials/header') -%>
 
-  <body class="<%= user && isAdmin ? 'catalog-admin' : '' %>">
-    <div class="container search-sidebar-layout">
+  <body class="catalog-page <%= user && isAdmin ? 'catalog-admin' : '' %>">
+    <div class="container catalog-layout">
 
       <%- include('../partials/filter') -%>
 
       <main class="search-content">
 
-        <div class="catalog-results-toolbar" style="margin-bottom: 1rem;">
+        <div class="catalog-results-toolbar mb-3">
+          <button type="button" id="catalogFiltersToggle" class="btn btn-outline-secondary" data-bs-toggle="offcanvas" data-bs-target="#catalogFilterDrawer" aria-controls="catalogFilterDrawer" aria-expanded="false">
+            <svg class="catalog-filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 3v6m6 0v6M7 15v6"/></svg>
+            <span id="catalogFiltersLabel">Filters</span>
+          </button>
           <button id="downloadResultsBtn" class="btn btn-primary">
             Download results
           </button>
@@ -23,7 +27,9 @@
           <% } %>
         </div>
 
-        <div class="d-flex justify-content-between align-items-center mb-3">
+        <div id="catalogActiveFilters" class="catalog-active-filters mb-3" aria-label="Active filters" hidden></div>
+
+        <div class="catalog-results-settings d-flex justify-content-between align-items-center mb-3">
           <div id="recordCount" class="fw-semibold text-muted">
             Showing 0-0 of 0 results
           </div>
@@ -38,6 +44,19 @@
             </select>
           </div>
         </div>
+
+        <% if (user && isAdmin) { %>
+          <section id="catalogSelectionBar" class="catalog-delete-selection mb-3" aria-label="Records selected for deletion" hidden>
+            <label class="catalog-select-matching-label">
+              <input type="checkbox" id="catalogSelectMatching" class="form-check-input" aria-describedby="catalogMatchingExplanation" disabled>
+              <span>Select all <span id="catalogMatchingCount"></span> matching records for deletion</span>
+            </label>
+            <span class="text-muted catalog-across-pages">Across all pages.</span>
+            <button type="button" id="catalogClearSelection" class="btn btn-outline-secondary" disabled>Clear selection</button>
+            <p class="small text-muted mb-0" id="catalogMatchingExplanation" role="status">Loading matching records…</p>
+            <button type="button" id="catalogVerifyMatching" class="btn btn-outline-secondary btn-sm" hidden>Verify matching records</button>
+          </section>
+        <% } %>
 
         <%- include('../pages/table', { items: results || [], isSearchPage: true }) %>
 
