@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { LiveUsageBotProtection, liveUsageBotProtection } from '../services/LiveUsageBotProtection.js';
 import { AppDataSource } from '../db/data-source.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { slc_tools_catalog } from '../db/entities/SLCToolsCatalog.js';
@@ -30,6 +31,7 @@ const catalogMap: { [key: string]: typeof slc_item_catalog | typeof slc_tools_ca
 };
 
 export class SearchController {
+  constructor(private protection: LiveUsageBotProtection = liveUsageBotProtection) {}
   /** The sole matching path for HTML, interactive filtering, and future bulk previews.
    * Strict verification is the default. Public display may use capped search hits,
    * but those results are explicitly unsuitable as destructive scope authority.
@@ -216,13 +218,26 @@ export class SearchController {
       ).map(normalizeCatalogItem);
       if (publicApi && query) {
         try {
-          await searchStatisticsService.recordSearch({
-            source: 'API',
-            query,
-            catalogType: 'SLC_ITEM',
-            resultCount: results.length,
-          });
+          const decision = this.protection.classifyApi(
+            req.ip || req.socket?.remoteAddress || 'unknown',
+            req.get?.('user-agent') || '',
+          );
+          res.setHeader('X-Usage-Decision', decision.decision);
+          res.setHeader('X-Usage-Reason', decision.reason);
+          res.setHeader('X-Usage-Counted', 'false');
+          if (decision.decision === 'ACCEPT') {
+            await searchStatisticsService.recordSearch({
+              source: 'API',
+              query,
+              catalogType: 'SLC_ITEM',
+              resultCount: results.length,
+            });
+            res.setHeader('X-Usage-Counted', 'true');
+          }
         } catch {
+          res.setHeader('X-Usage-Decision', 'REVIEW');
+          res.setHeader('X-Usage-Reason', 'ANALYTICS_UNAVAILABLE');
+          res.setHeader('X-Usage-Counted', 'false');
           // A completed search remains successful if analytics storage is unavailable.
           console.error('Failed to record public API search analytics');
         }

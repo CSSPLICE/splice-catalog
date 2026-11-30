@@ -1,4 +1,7 @@
 <link rel="stylesheet" href="/css/header.css">
+<% if (typeof liveUsageSession !== 'undefined' && liveUsageSession) { %>
+<meta name="splice-usage-token" content="<%= liveUsageSession.csrf %>" data-expires-at="<%= liveUsageSession.expiresAt %>">
+<% } %>
 <script src="/js/usageTracking.js" defer></script>
 <header class="site-header bg-dark text-white mb-4">
   <div class="container site-header-inner">
