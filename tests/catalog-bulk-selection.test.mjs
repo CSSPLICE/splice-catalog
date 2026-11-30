@@ -19,7 +19,7 @@ import { hasRole } from '../src/middleware/middleware.ts';
 
 const chrome = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const cache = resolve('node_modules/.cache/usage-dashboard');
-const screenshots = '/tmp/splice-phase3';
+const screenshots = '/tmp/splice-bulk-ui';
 
 test(
   'bulk deletion UI uses authoritative matching, frozen previews and search-only recovery',
@@ -204,9 +204,11 @@ test(
             confirmationToken: null,
             message: 'Validation history prevents deletion of this scope.',
           });
+        if (previewMode === 'changed-ids') ids = [ids[0] === 1 ? 2 : 1];
+        const requiresAcknowledgement = req.body.scope === 'catalog' || ids.length === rows.size;
         const token = newToken(),
           expiresAt = Date.now() + lifetime;
-        tokens.set(token, { ids, scope: req.body.scope, expiresAt });
+        tokens.set(token, { ids, scope: req.body.scope, expiresAt, requiresAcknowledgement });
         return res.json({
           success: true,
           catalog: 'SLC Item Catalog',
@@ -218,7 +220,7 @@ test(
           expiresAt: new Date(expiresAt).toISOString(),
           blockers: [],
           canExecute: true,
-          requiredAcknowledgement: req.body.scope === 'catalog' ? 'DELETE SLC ITEM CATALOG' : null,
+          requiredAcknowledgement: requiresAcknowledgement ? 'DELETE SLC ITEM CATALOG' : null,
         });
       };
       if (holdPreview) heldPreview = respond;
@@ -255,7 +257,7 @@ test(
           return res.status(409).json({ success: false, message: 'Confirmed records changed. Create a new preview.' });
         if (executeMode === 'server-error')
           return res.status(500).json({ success: false, message: 'Database deletion could not be confirmed.' });
-        if (plan.scope === 'catalog') assert.equal(req.body.acknowledgement, 'DELETE SLC ITEM CATALOG');
+        if (plan.requiresAcknowledgement) assert.equal(req.body.acknowledgement, 'DELETE SLC ITEM CATALOG');
         const before = [...rows.values()].map(clone);
         plan.ids.forEach((id) => rows.delete(id));
         if (executeMode === 'network') {
@@ -326,7 +328,7 @@ test(
         await page.goto(base + path, { waitUntil: 'networkidle0' });
         await page.waitForFunction(() => !document.getElementById('recordCount').textContent.includes('0-0'));
       }
-      const count = () => page.$eval('#catalogBulkSidebarCount', (node) => Number(node.textContent.match(/^\d+/)[0]));
+      const count = () => page.$eval('#catalogBulkDelete', (node) => Number(node.textContent.match(/\((\d+)\)/)[1]));
       async function filter(key, value) {
         await page.$eval(`[data-filter-options="${key}"]`, (node) => {
           node.style.display = '';
@@ -334,11 +336,10 @@ test(
         const response = page.waitForResponse((result) => result.url().startsWith(base + '/search/results?'));
         await page.click(`[data-filter-option="${key}"][value="${value}"]`);
         await response;
-        await page.waitForFunction(() => !document.getElementById('catalogBulkDelete').disabled);
+        await page.waitForFunction(() => !document.getElementById('catalogSelectPage').disabled);
       }
-      async function action(scope) {
+      async function action() {
         await page.click('#catalogBulkDelete');
-        await page.click(`[data-bulk-scope="${scope}"]`);
       }
       async function modal() {
         await page.waitForSelector('#catalogDeleteModal.show');
@@ -383,6 +384,57 @@ test(
           assert.equal(await page.$$eval('.catalog-select-record', (nodes) => nodes.length), 25);
         },
       );
+      await t.test('the single danger button is the only selected count and is disabled at zero', async () => {
+        reset();
+        await open();
+        assert.equal(await page.$eval('#catalogBulkDeleteLabel', (node) => node.textContent), 'Delete records (0)');
+        assert.equal(await page.$eval('#catalogBulkDelete', (node) => node.disabled), true);
+        assert.equal(await page.$eval('#catalogBulkDelete', (node) => node.classList.contains('btn-danger')), true);
+        assert.ok(await page.$('#catalogBulkDelete .catalog-trash-icon'));
+        assert.equal(
+          await page.$(
+            '#catalogBulkDelete.dropdown-toggle, [data-bulk-scope], #catalogBulkSidebarCount, #catalogBulkToolbarCount',
+          ),
+          null,
+        );
+        assert.equal(await page.$eval('#catalogMatchingExplanation', (node) => node.hidden), true);
+        await action();
+        assert.equal(previews.length, 0);
+        assert.equal(executions.length, 0);
+      });
+      await t.test('button counts follow manual, page and all-page selections at catalog scale', async () => {
+        reset();
+        rows = new Map(
+          Array.from({ length: 462 }, (_, index) => [
+            index + 1,
+            { ...clone(seed[0]), id: index + 1, persistentID: `urn:fixture:${index + 1}` },
+          ]),
+        );
+        await open();
+        const checkboxes = await page.$$('.catalog-select-record');
+        for (const checkbox of checkboxes.slice(0, 5)) await checkbox.click();
+        assert.equal(await count(), 5);
+        await page.select('#itemsPerPage', '100');
+        await page.click('#catalogSelectPage');
+        assert.equal(await count(), 100);
+        await action();
+        await modal();
+        assert.deepEqual(previews.at(-1), { scope: 'selected', ids: Array.from({ length: 100 }, (_, i) => i + 1) });
+        assert.equal(await page.$eval('#catalogBulkAcknowledgement', (node) => node.hidden), true);
+        await close();
+        await page.click('#catalogSelectMatching');
+        assert.equal(await count(), 462);
+        await action();
+        await modal();
+        assert.equal(previews.at(-1).ids.length, 462);
+        assert.equal(await page.$eval('#catalogBulkAcknowledgement', (node) => node.hidden), false);
+        assert.equal(await page.$eval('#catalogDeleteConfirm', (node) => node.disabled), true);
+        await close();
+        await page.click('#catalogClearSelection');
+        assert.equal(await count(), 0);
+        assert.equal(await page.$eval('#catalogBulkDelete', (node) => node.disabled), true);
+        assert.equal(executions.length, 0);
+      });
       await t.test(
         'individual and current-page selection are blue, indeterminate, reversible and non-destructive',
         async () => {
@@ -452,42 +504,46 @@ test(
           assert.equal(executions.length, 0);
         },
       );
-      await t.test(
-        'clicked keywords reset selection and matching deletion sends server-normalized criteria',
-        async () => {
-          reset();
-          await open();
-          await page.click('#catalogSelectPage');
-          await page.click('tbody .keyword-link');
-          await page.waitForFunction(() => !document.getElementById('catalogBulkDelete').disabled);
-          assert.equal(await count(), 0);
-          await action('matching');
-          await modal();
-          assert.equal(previews.at(-1).scope, 'matching');
-          assert.equal(previews.at(-1).criteria.keyword, 'Binary Trees');
-          assert.match(
-            await page.$eval('#catalogBulkCriteria', (node) => node.textContent),
-            /Clicked keyword: Binary Trees/,
-          );
-          assert.match(await page.$eval('#catalogDeleteTitle', (node) => node.textContent), /31 records/);
-          await close();
-          assert.equal(executions.length, 0);
-        },
-      );
+      await t.test('clicked keywords reset selection and all-matching selection previews exact IDs', async () => {
+        reset();
+        await open();
+        await page.click('#catalogSelectPage');
+        await page.click('tbody .keyword-link');
+        await page.waitForFunction(() => !document.getElementById('catalogSelectPage').disabled);
+        assert.equal(await count(), 0);
+        await page.click('#catalogSelectMatching');
+        await action();
+        await modal();
+        assert.equal(previews.at(-1).scope, 'selected');
+        assert.deepEqual(
+          previews.at(-1).ids,
+          [...rows.values()].filter((row) => row.keywords.includes('Binary Trees')).map((row) => row.id),
+        );
+        assert.match(
+          await page.$eval('#catalogBulkCriteria', (node) => node.textContent),
+          /Clicked keyword: Binary Trees/,
+        );
+        assert.match(await page.$eval('#catalogDeleteTitle', (node) => node.textContent), /31 records/);
+        await close();
+        assert.equal(executions.length, 0);
+      });
       await t.test(
         'text completeness requires explicit verification, then all matching uses the verified IDs',
         async () => {
           reset();
           await open('/catalog?query=Traversal');
           assert.equal(await page.$eval('#catalogSelectMatching', (node) => node.disabled), true);
-          assert.equal(await page.$eval('[data-bulk-scope="matching"]', (node) => node.disabled), true);
+          assert.equal(await page.$eval('#catalogBulkDelete', (node) => node.disabled), true);
           await page.click('#catalogVerifyMatching');
           await page.waitForFunction(() => !document.getElementById('catalogSelectMatching').disabled);
           await page.click('#catalogSelectMatching');
           assert.equal(await count(), 61);
-          await action('matching');
+          await action();
           await modal();
-          assert.equal(previews.length, 1, 'reuse the verified preview instead of issuing another token');
+          assert.equal(previews.length, 2, 'verify completeness, then preview only the explicitly selected IDs');
+          assert.equal(previews[0].scope, 'matching');
+          assert.equal(previews[1].scope, 'selected');
+          assert.equal(previews[1].ids.length, 61);
           assert.match(await page.$eval('#catalogBulkCriteria', (node) => node.textContent), /Search: “Traversal”/);
           await close();
         },
@@ -507,7 +563,7 @@ test(
         await open();
         await page.click('.catalog-select-record');
         holdPreview = true;
-        await action('selected');
+        await action();
         await page.waitForFunction(() => document.getElementById('catalogBulkDelete').disabled);
         await filter('tools', 'OpenDSA');
         assert.equal(await count(), 0);
@@ -528,7 +584,7 @@ test(
           node.value = '';
           node.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        await page.waitForFunction(() => !document.getElementById('catalogBulkDelete').disabled);
+        await page.waitForFunction(() => !document.getElementById('catalogSelectPage').disabled);
         await heldSearch();
         await page.waitForNetworkIdle({ idleTime: 100 });
         assert.equal(await page.$eval('#query', (node) => node.value), '');
@@ -540,7 +596,7 @@ test(
           reset();
           await open('/catalog?tools=OpenDSA');
           await page.click('#catalogSelectPage');
-          await action('selected');
+          await action();
           await modal();
           assert.match(await page.$eval('#catalogDeleteTitle', (node) => node.textContent), /25 records/);
           assert.match(await page.$eval('#catalogBulkCriteria', (node) => node.textContent), /Tools: OpenDSA/);
@@ -554,12 +610,18 @@ test(
           assert.equal(await count(), 25);
         },
       );
-      await t.test('entire catalog ignores filters and requires the exact typed acknowledgement', async () => {
+      await t.test('clearing filters and selecting everything requires the exact typed acknowledgement', async () => {
         reset();
         await open('/catalog?tools=OpenDSA');
-        await action('catalog');
+        await page.click('#catalogSelectMatching');
+        assert.equal(await count(), 42);
+        await filter('tools', 'OpenDSA');
+        assert.equal(await count(), 0);
+        await page.click('#catalogSelectMatching');
+        assert.equal(await count(), 62);
+        await action();
         await modal();
-        assert.deepEqual(previews[0], { scope: 'catalog' });
+        assert.deepEqual(previews[0], { scope: 'selected', ids: seed.map((row) => row.id) });
         assert.match(await page.$eval('#catalogDeleteTitle', (node) => node.textContent), /62 records/);
         assert.equal(await page.$eval('#catalogDeleteConfirm', (node) => node.disabled), true);
         await page.type('#catalogBulkAcknowledgementInput', 'delete slc item catalog');
@@ -572,17 +634,17 @@ test(
         await feedback('Records deleted successfully');
         assert.equal(rows.size, 0);
         assert.equal(executions[0].acknowledgement, 'DELETE SLC ITEM CATALOG');
-        assert.match(page.url(), /tools=OpenDSA/);
+        assert.equal(new URL(page.url()).searchParams.has('tools'), false);
         assert.equal(await count(), 0);
-        assert.equal(await page.$eval('[data-filter-option="tools"][value="OpenDSA"]', (node) => node.checked), true);
+        assert.equal(await page.$$eval('[data-filter-option="tools"]:checked', (nodes) => nodes.length), 0);
       });
       await t.test('preview blockers, authorization, limits and invalid counts never enable execution', async () => {
-        for (const mode of ['blockers', 'unauthorized', 'limit', 'invalid-count']) {
+        for (const mode of ['blockers', 'unauthorized', 'limit', 'invalid-count', 'changed-ids']) {
           reset();
           previewMode = mode;
           await open();
           await page.click('.catalog-select-record');
-          await action('selected');
+          await action();
           await feedback('Deletion preview unavailable');
           assert.equal(await page.$('#catalogDeleteModal.show'), null);
           assert.equal(executions.length, 0);
@@ -598,7 +660,7 @@ test(
         lifetime = 650;
         await open();
         await page.click('.catalog-select-record');
-        await action('selected');
+        await action();
         await modal();
         await page.waitForFunction(() => document.getElementById('catalogDeleteConfirm').disabled);
         assert.match(await page.$eval('#catalogBulkConfirmationStatus', (node) => node.textContent), /expired/);
@@ -613,7 +675,7 @@ test(
             executeMode = mode;
             await open();
             await page.click('.catalog-select-record');
-            await action('selected');
+            await action();
             await modal();
             await executeAndWait();
             await feedback('Deletion was not completed');
@@ -629,7 +691,7 @@ test(
           reset();
           await open('/catalog?page=3');
           await page.click('#catalogSelectPage');
-          await action('selected');
+          await action();
           await modal();
           holdExecution = true;
           await page.click('#catalogDeleteConfirm');
@@ -660,7 +722,7 @@ test(
           executeMode = 'partial';
           await open('/catalog?query=Traversal');
           await page.click('#catalogSelectPage');
-          await action('selected');
+          await action();
           await modal();
           await executeAndWait();
           await feedback('Records deleted; search cleanup unconfirmed');
@@ -691,13 +753,18 @@ test(
       await t.test('matching execution preserves active filters and refreshes available filter values', async () => {
         reset();
         await open('/catalog?tools=CodeCheck');
-        await action('matching');
+        await page.click('#catalogSelectMatching');
+        await action();
         await modal();
         assert.match(await page.$eval('#catalogDeleteTitle', (node) => node.textContent), /20 records/);
         await executeAndWait();
         await feedback('Records deleted successfully');
         assert.equal(rows.size, 42);
-        assert.equal(previews[0].scope, 'matching');
+        assert.equal(previews[0].scope, 'selected');
+        assert.deepEqual(
+          previews[0].ids,
+          seed.slice(42).map((row) => row.id),
+        );
         assert.deepEqual(Object.keys(executions[0]), ['confirmationToken']);
         assert.equal(await page.$eval('[data-filter-option="tools"][value="CodeCheck"]', (node) => node.checked), true);
         assert.equal(await page.$('[data-filter-option="natural_language"][value="Spanish"]'), null);
@@ -725,14 +792,14 @@ test(
         reset();
         await open();
         await page.click('.catalog-select-record');
-        await action('selected');
+        await action();
         await modal();
         await page.$eval('#query', (node) => {
           node.value = 'Traversal';
           node.dispatchEvent(new Event('input', { bubbles: true }));
         });
         await page.waitForSelector('#catalogDeleteModal.show', { hidden: true });
-        await page.waitForFunction(() => !document.getElementById('catalogBulkDelete').disabled);
+        await page.waitForFunction(() => !document.getElementById('catalogSelectPage').disabled);
         assert.equal(await count(), 0);
         assert.equal(executions.length, 0);
         assert.equal(previews.length, 1);
@@ -742,7 +809,7 @@ test(
         executeMode = 'network';
         await open();
         await page.click('.catalog-select-record');
-        await action('selected');
+        await action();
         await modal();
         await executeAndWait();
         await feedback('Deletion outcome unconfirmed');
@@ -759,23 +826,21 @@ test(
         reset();
         await open('/catalog?tools=OpenDSA');
         await page.click('#catalogSelectMatching');
-        await action('catalog');
+        await action();
         await modal();
         await close();
-        await page.click('#catalogBulkDelete');
         await page.screenshot({ path: screenshots + '/desktop.png' });
         assert.equal(await count(), 42);
         assert.equal(
           await page.$eval('tbody tr td', (node) => getComputedStyle(node).backgroundColor),
           'rgb(234, 242, 255)',
         );
-        await page.click('#catalogBulkDelete');
         await page.setViewport({ width: 390, height: 1000 });
         await page.select('#itemsPerPage', '10');
         await page.screenshot({ path: screenshots + '/mobile.png', fullPage: true });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         await page.$eval('#catalogBulkDelete', (node) => node.scrollIntoView({ block: 'center' }));
-        await action('catalog');
+        await action();
         await modal();
         await page.screenshot({ path: screenshots + '/mobile-confirmation.png' });
         const bounds = await page.$eval('#catalogDeleteModal .modal-content', (node) => ({

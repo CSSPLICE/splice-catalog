@@ -34,6 +34,7 @@ type DeletionConfirmation = {
   scope: DeletionScope;
   criteria: CatalogCriteria | null;
   records: ConfirmedRecord[];
+  requiresAcknowledgement: boolean;
   expiresAt: number;
 };
 
@@ -198,7 +199,18 @@ export class CatalogController {
           message: 'Validation history prevents deletion of this scope.',
         });
       const expiresAt = Date.now() + CONFIRMATION_TTL_MS;
-      const confirmationToken = this.issueConfirmation({ kind: 'delete', owner, scope, criteria, records, expiresAt });
+      // Explicit selections and matching filters can also cover the entire catalog.
+      // Freeze the safeguard with the exact IDs; never expand a selection to catalog scope.
+      const requiresAcknowledgement = scope === 'catalog' || (await repo.count()) === records.length;
+      const confirmationToken = this.issueConfirmation({
+        kind: 'delete',
+        owner,
+        scope,
+        criteria,
+        records,
+        expiresAt,
+        requiresAcknowledgement,
+      });
       return res.json({
         success: true,
         ...details,
@@ -206,7 +218,7 @@ export class CatalogController {
         blockers,
         confirmationToken,
         expiresAt: new Date(expiresAt).toISOString(),
-        requiredAcknowledgement: scope === 'catalog' ? CATALOG_ACKNOWLEDGEMENT : null,
+        requiredAcknowledgement: requiresAcknowledgement ? CATALOG_ACKNOWLEDGEMENT : null,
       });
     } catch (error) {
       return res.status(error instanceof CatalogScopeError ? error.status : 503).json({
@@ -240,7 +252,7 @@ export class CatalogController {
       }
       if (candidate.owner !== owner)
         throw new CatalogScopeError('This confirmation belongs to another administrator.', 403);
-      if (!recovery && candidate.scope === 'catalog' && body.acknowledgement !== CATALOG_ACKNOWLEDGEMENT) {
+      if (!recovery && candidate.requiresAcknowledgement && body.acknowledgement !== CATALOG_ACKNOWLEDGEMENT) {
         throw new CatalogScopeError(`Type ${CATALOG_ACKNOWLEDGEMENT} to confirm entire-catalog deletion.`);
       }
       plan = candidate;
@@ -292,6 +304,12 @@ export class CatalogController {
             const blockers = await this.validationBlockers(manager, ids);
             if (blockers.length)
               throw new CatalogScopeError('Validation history now prevents deletion. Create a new preview.', 409);
+            if (!plan.requiresAcknowledgement && (await repo.count()) === items.length) {
+              throw new CatalogScopeError(
+                'The selection now covers the entire catalog. Create a new preview and type the acknowledgement.',
+                409,
+              );
+            }
             // Database cascades remain active. Suppress only entity listeners for this new bulk workflow;
             // its search cleanup must follow commit, never run from AfterRemove inside the transaction.
             await repo.remove(items, { listeners: false });

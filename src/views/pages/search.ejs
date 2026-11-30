@@ -16,19 +16,10 @@
             Download results
           </button>
           <% if (user && isAdmin) { %>
-            <div class="dropdown">
-              <button type="button" id="catalogBulkDelete" class="btn btn-outline-danger dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" disabled>
-                <svg class="catalog-trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
-                Delete records
-              </button>
-              <ul class="dropdown-menu" aria-labelledby="catalogBulkDelete">
-                <li><button type="button" class="dropdown-item" data-bulk-scope="selected" disabled>Delete selected records (0)</button></li>
-                <li><button type="button" class="dropdown-item" data-bulk-scope="matching" disabled>Delete all records matching the current filter</button></li>
-                <li><hr class="dropdown-divider"></li>
-                <li><button type="button" class="dropdown-item text-danger" data-bulk-scope="catalog" disabled>Delete all records in this catalog</button></li>
-              </ul>
-            </div>
-            <span id="catalogBulkToolbarCount" class="catalog-selection-total" role="status" aria-live="polite">0 selected for deletion</span>
+            <button type="button" id="catalogBulkDelete" class="btn btn-danger" disabled>
+              <svg class="catalog-trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
+              <span id="catalogBulkDeleteLabel" aria-live="polite">Delete records (0)</span>
+            </button>
           <% } %>
         </div>
 
@@ -69,7 +60,7 @@
                 <p id="catalogBulkScopeSummary"></p>
                 <p id="catalogBulkCriteria" class="small text-muted"></p>
                 <div id="catalogBulkAcknowledgement" class="mb-3" hidden>
-                  <p>Entire-catalog deletion ignores the current search and filters.</p>
+                  <p>The confirmed selection covers the entire catalog.</p>
                   <label for="catalogBulkAcknowledgementInput" class="form-label">Type <strong>DELETE SLC ITEM CATALOG</strong> to confirm.</label>
                   <input id="catalogBulkAcknowledgementInput" class="form-control" type="text" autocomplete="off" spellcheck="false">
                 </div>

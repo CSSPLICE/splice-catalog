@@ -325,19 +325,11 @@ document.addEventListener('DOMContentLoaded', function () {
     all.indeterminate = Boolean(matched && matchingSelected > 0 && matchingSelected < matched.length);
     all.disabled = unavailable || !matched?.length;
     document.getElementById('catalogMatchingCount').textContent = matched ? ` (${matched.length})` : '';
-    document.getElementById('catalogBulkSidebarCount').textContent =
-      `${selectedRecordIds.size} records selected for deletion`;
-    document.getElementById('catalogBulkToolbarCount').textContent = `${selectedRecordIds.size} selected for deletion`;
     document.getElementById('catalogClearSelection').disabled = unavailable || selectedRecordIds.size === 0;
-    document.getElementById('catalogBulkDelete').disabled = unavailable;
-    document.querySelector('[data-bulk-scope="selected"]').textContent =
-      `Delete selected records (${selectedRecordIds.size})`;
-    document.querySelector('[data-bulk-scope="selected"]').disabled = unavailable || selectedRecordIds.size === 0;
-    document.querySelector('[data-bulk-scope="matching"]').textContent =
-      `Delete all records matching the current filter${matched ? ` (${matched.length})` : ''}`;
-    document.querySelector('[data-bulk-scope="matching"]').disabled = unavailable || !matched?.length;
-    document.querySelector('[data-bulk-scope="catalog"]').disabled = unavailable;
-    document.getElementById('catalogMatchingExplanation').textContent = searchLoading
+    document.getElementById('catalogBulkDelete').disabled = unavailable || selectedRecordIds.size === 0;
+    document.getElementById('catalogBulkDeleteLabel').textContent = `Delete records (${selectedRecordIds.size})`;
+    const explanation = document.getElementById('catalogMatchingExplanation');
+    explanation.textContent = searchLoading
       ? 'Loading matching records…'
       : previewLoading
         ? 'Preparing a verified preview…'
@@ -347,9 +339,10 @@ document.addEventListener('DOMContentLoaded', function () {
             ? 'Resolve the pending search cleanup before another bulk deletion.'
             : matched
               ? matched.length
-                ? 'Matching records are resolved across all pages.'
+                ? ''
                 : 'No matching records.'
               : scopeExplanation;
+    explanation.hidden = !explanation.textContent;
     const verify = document.getElementById('catalogVerifyMatching');
     verify.hidden = Boolean(matched) || searchLoading || requiresRefresh;
     verify.disabled = unavailable;
@@ -371,7 +364,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const expired = pendingDeletion.expiresAt <= Date.now();
     const changed =
       pendingDeletion.criteriaKey !== criteriaKey() || pendingDeletion.selectionRevision !== selectionRevision;
-    const needsAcknowledgement = pendingDeletion.scope === 'catalog';
+    const needsAcknowledgement = Boolean(pendingDeletion.requiredAcknowledgement);
     const acknowledged =
       !needsAcknowledgement ||
       document.getElementById('catalogBulkAcknowledgementInput').value === 'DELETE SLC ITEM CATALOG';
@@ -426,6 +419,8 @@ document.addEventListener('DOMContentLoaded', function () {
       !result.ids.length ||
       new Set(result.ids).size !== result.ids.length ||
       result.count !== result.ids.length ||
+      ![null, 'DELETE SLC ITEM CATALOG'].includes(result.requiredAcknowledgement) ||
+      (scope === 'catalog' && !result.requiredAcknowledgement) ||
       typeof result.confirmationToken !== 'string' ||
       !/^[\w-]{43}$/.test(result.confirmationToken) ||
       !(Date.parse(result.expiresAt) > Date.now())
@@ -436,6 +431,7 @@ document.addEventListener('DOMContentLoaded', function () {
       scope,
       ids: result.ids.map(Number),
       count: result.count,
+      requiredAcknowledgement: result.requiredAcknowledgement,
       token: result.confirmationToken,
       expiresAt: Date.parse(result.expiresAt),
       criteria: result.criteria || (scope === 'selected' ? acceptedCriteria : null),
@@ -465,7 +461,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     if (preview.criteria?.keyword) summary.push(`Clicked keyword: ${preview.criteria.keyword}`);
     document.getElementById('catalogBulkCriteria').textContent = summary.join(' · ');
-    document.getElementById('catalogBulkAcknowledgement').hidden = preview.scope !== 'catalog';
+    document.getElementById('catalogBulkAcknowledgement').hidden = !preview.requiredAcknowledgement;
     document.getElementById('catalogBulkAcknowledgementInput').value = '';
     document.getElementById('catalogDeleteWarning').textContent =
       'This permanently deletes these records from the catalog and search index. This action cannot be undone.';
@@ -545,9 +541,6 @@ document.addEventListener('DOMContentLoaded', function () {
           Math.max(1, preview.expiresAt - Date.now() + 1),
         );
       }
-      if (scope === 'catalog')
-        document.querySelector('[data-bulk-scope="catalog"]').textContent =
-          `Delete all records in this catalog (${preview.count})`;
       if (!verifyOnly) openBulkConfirmation(preview);
     } catch (error) {
       if (revision !== previewRevision || error.name === 'AbortError') return;
@@ -638,7 +631,7 @@ document.addEventListener('DOMContentLoaded', function () {
     try {
       const { response, result } = await bulkRequest('execute', {
         confirmationToken: pending.token,
-        ...(pending.scope === 'catalog'
+        ...(pending.requiredAcknowledgement
           ? { acknowledgement: document.getElementById('catalogBulkAcknowledgementInput').value }
           : {}),
       });
@@ -788,11 +781,9 @@ document.addEventListener('DOMContentLoaded', function () {
       selectedRecordIds.clear();
       selectionChanged();
     });
-    document.querySelectorAll('[data-bulk-scope]').forEach((button) =>
-      button.addEventListener('click', () => {
-        void requestBulkPreview(button.dataset.bulkScope);
-      }),
-    );
+    document.getElementById('catalogBulkDelete').addEventListener('click', () => {
+      void requestBulkPreview('selected');
+    });
     document.getElementById('catalogVerifyMatching').addEventListener('click', () => {
       void requestBulkPreview('matching', true);
     });
@@ -885,8 +876,6 @@ document.addEventListener('DOMContentLoaded', function () {
     cachedPreview = null;
     matchingVerification = null;
     scopeComplete = false;
-    if (bulkEnabled)
-      document.querySelector('[data-bulk-scope="catalog"]').textContent = 'Delete all records in this catalog';
     allItems = allItems.filter((item) => !removed.has(String(item.id)));
     window.allItems = allItems;
     searchResults = searchResults.filter((item) => !removed.has(String(item.id)));

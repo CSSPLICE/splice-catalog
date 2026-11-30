@@ -79,6 +79,9 @@ async function withLock(callback) {
 }
 function repository(storage, locked = false) {
   return {
+    async count() {
+      return storage.size;
+    },
     async find(options) {
       reads++;
       if (dbFailure === 'load') throw Error('Private SQL load failure');
@@ -440,6 +443,60 @@ test('entire catalog ignores filters, needs exact acknowledgement, and preserves
   assert.deepEqual(unrelated, unchanged);
   assert.equal(validations.size, 0);
 });
+for (const body of [
+  { scope: 'selected', ids: [1, 2, 3] },
+  { scope: 'matching', criteria: {} },
+  { scope: 'matching', criteria: { tools: 'OpenDSA' } },
+]) {
+  test(`${JSON.stringify(body)} requires acknowledgement when it covers the entire catalog`, async () => {
+    const response = await preview(body);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.scope, body.scope);
+    assert.deepEqual(response.data.ids, [1, 2, 3]);
+    assert.equal(response.data.requiredAcknowledgement, 'DELETE SLC ITEM CATALOG');
+    for (const acknowledgement of [undefined, '', 'delete slc item catalog', 'DELETE SLC ITEM CATALOG ']) {
+      assert.equal((await execute(response.data.confirmationToken, { acknowledgement })).status, 400);
+      assert.equal(records.size, 3);
+      assert.equal(tasks.length, 0);
+    }
+    assert.equal(
+      (await execute(response.data.confirmationToken, { acknowledgement: 'DELETE SLC ITEM CATALOG' })).status,
+      200,
+    );
+    assert.equal(records.size, 0);
+    assert.equal(indexed.size, 0);
+  });
+}
+test('a partial selection that becomes the entire catalog requires a fresh acknowledged preview', async () => {
+  const response = await preview();
+  assert.equal(response.data.requiredAcknowledgement, null);
+  records.delete(3);
+  indexed.delete(3);
+  const rejected = await execute(response.data.confirmationToken);
+  assert.equal(rejected.status, 409);
+  assert.match(rejected.data.message, /entire catalog.*new preview/);
+  assert.deepEqual([...records.keys()], [1, 2]);
+  assert.equal(tasks.length, 0);
+  const reviewed = await preview();
+  assert.equal(reviewed.data.requiredAcknowledgement, 'DELETE SLC ITEM CATALOG');
+  assert.equal((await execute(reviewed.data.confirmationToken)).status, 400);
+  assert.equal(
+    (await execute(reviewed.data.confirmationToken, { acknowledgement: 'DELETE SLC ITEM CATALOG' })).status,
+    200,
+  );
+});
+test('an acknowledged full selection stays frozen when new catalog records appear', async () => {
+  const response = await preview({ scope: 'selected', ids: [1, 2, 3] });
+  records.set(99, fixture(99));
+  indexed.set(99, fixture(99));
+  assert.equal((await execute(response.data.confirmationToken)).status, 400);
+  assert.equal(
+    (await execute(response.data.confirmationToken, { acknowledgement: 'DELETE SLC ITEM CATALOG' })).status,
+    200,
+  );
+  assert.deepEqual([...records.keys()], [99]);
+  assert.deepEqual([...indexed.keys()], [99]);
+});
 test('invalid IDs, missing IDs and invalid payloads never silently narrow or broaden scope', async () => {
   for (const id of [0, -1, 1.5, '1e2', '2junk', true, null, {}, 'urn:fixture:1', Number.MAX_SAFE_INTEGER + 1]) {
     assert.equal((await preview({ scope: 'selected', ids: [1, id] })).status, 400);
@@ -494,7 +551,11 @@ test('complete text matching freezes the same verified metadata returned by Phas
   const response = await preview({ scope: 'matching', criteria: { query: 'Exercise', features: 'Practice' } });
   assert.equal(response.status, 200);
   assert.equal(response.data.count, 3);
-  assert.equal((await execute(response.data.confirmationToken)).status, 200);
+  assert.equal(response.data.requiredAcknowledgement, 'DELETE SLC ITEM CATALOG');
+  assert.equal(
+    (await execute(response.data.confirmationToken, { acknowledgement: 'DELETE SLC ITEM CATALOG' })).status,
+    200,
+  );
 });
 test('matching metadata changed during preview is rejected at execution', async () => {
   onBlockers = () => {
@@ -503,7 +564,10 @@ test('matching metadata changed during preview is rejected at execution', async 
   const response = await preview({ scope: 'matching', criteria: { tools: 'OpenDSA' } });
   onBlockers = null;
   assert.equal(response.status, 200);
-  assert.equal((await execute(response.data.confirmationToken)).status, 409);
+  assert.equal(
+    (await execute(response.data.confirmationToken, { acknowledgement: 'DELETE SLC ITEM CATALOG' })).status,
+    409,
+  );
   assert.equal(records.size, 3);
   assert.equal(indexed.size, 3);
 });

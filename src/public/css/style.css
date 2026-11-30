@@ -588,10 +588,6 @@ html {
   align-items: center;
   gap: 0.75rem;
 }
-.catalog-selection-total {
-  margin-left: auto;
-  color: #343a40;
-}
 .catalog-trash-icon {
   width: 1.1em;
   height: 1.1em;
@@ -646,14 +642,6 @@ html {
 .catalog-admin .search-sidebar {
   flex-shrink: 0;
 }
-.catalog-admin #catalogBulkDelete + .dropdown-menu {
-  width: min(34rem, calc(100vw - 2rem));
-  min-width: 0;
-  max-width: min(34rem, calc(100vw - 2rem));
-}
-.catalog-admin #catalogBulkDelete + .dropdown-menu .dropdown-item {
-  white-space: normal;
-}
 @media (max-width: 768px) {
   .catalog-admin .search-sidebar-layout {
     padding: 0 1rem;
@@ -668,9 +656,5 @@ html {
   }
   .catalog-admin .catalog-table-scroll .table {
     min-width: 760px;
-  }
-  .catalog-admin .catalog-selection-total {
-    flex-basis: 100%;
-    margin-left: 0;
   }
 }
