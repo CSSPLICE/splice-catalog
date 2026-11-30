@@ -1,58 +1,66 @@
-<aside class="search-sidebar">
-  <h2>Filter</h2>
-  <form action="/search" method="get" id="filterForm">
-    <% const sections = filterSections || []; %>
-    <% const activeFilters = selectedFilters || {}; %>
+<aside class="offcanvas offcanvas-start catalog-filter-drawer" tabindex="-1" id="catalogFilterDrawer" aria-labelledby="catalogFilterHeading">
+  <div class="offcanvas-header">
+    <h2 id="catalogFilterHeading" class="offcanvas-title fs-4"><svg class="catalog-filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 3v6m6 0v6M7 15v6"/></svg> Filters</h2>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close filters"></button>
+  </div>
+  <div class="offcanvas-body">
+    <form action="/search" method="get" id="filterForm">
+      <% const sections = filterSections || []; %>
+      <% const activeFilters = selectedFilters || {}; %>
 
-    <% sections.forEach(section => { %>
-      <% const selectedValues = activeFilters[section.key] || []; %>
-      <section class="filter-section" data-filter-section="<%= section.key %>">
-        <div class="filter-section-header">
-          <button
-            type="button"
-            class="filter-section-toggle"
-            data-filter-toggle="<%= section.key %>"
-            aria-expanded="<%= selectedValues.length > 0 ? 'true' : 'false' %>"
-            aria-controls="filter-options-<%= section.key %>"
-          >
-            <span class="filter-section-caret"><%= selectedValues.length > 0 ? 'v' : '>' %></span>
-            <span><%= section.label %></span>
-          </button>
-        </div>
-
-        <div
-          id="filter-options-<%= section.key %>"
-          class="filter-section-options"
-          data-filter-options="<%= section.key %>"
-          style="<%= selectedValues.length > 0 ? '' : 'display: none;' %>"
-        >
-          <% if (section.type === 'ontology') { %>
-            <div
-              class="ontology-filter-tree"
-              data-ontology-tree="<%= section.key %>"
-              data-selected-values="<%= selectedValues.join('|') %>"
+      <% sections.forEach(section => { %>
+        <% const selectedValues = activeFilters[section.key] || []; %>
+        <section class="filter-section" data-filter-section="<%= section.key %>">
+          <div class="filter-section-header">
+            <button
+              type="button"
+              class="filter-section-toggle"
+              data-filter-toggle="<%= section.key %>"
+              aria-expanded="true"
+              aria-controls="filter-options-<%= section.key %>"
             >
-              <div class="ontology-filter-loading">Loading...</div>
-            </div>
-          <% } else { %>
-            <% section.choices.forEach(choice => { %>
-              <label>
-                <input
-                  type="checkbox"
-                  class="filter-option-input"
-                  data-filter-option="<%= section.key %>"
-                  name="<%= section.key %>"
-                  value="<%= choice %>"
-                  <%= selectedValues.includes(choice) ? 'checked' : '' %>
-                />
-                <%= choice %>
-              </label>
-            <% }) %>
-          <% } %>
-        </div>
-      </section>
-    <% }) %>
+              <svg class="filter-section-caret filter-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+              <span><%= section.label %></span>
+            </button>
+          </div>
 
-    <input type="hidden" name="query" value="<%= typeof query !== 'undefined' ? query : '' %>">
-  </form>
+          <div
+            id="filter-options-<%= section.key %>"
+            class="filter-section-options"
+            data-filter-options="<%= section.key %>"
+          >
+            <% if (section.type === 'ontology') { %>
+              <div
+                class="ontology-filter-tree"
+                data-ontology-tree="<%= section.key %>"
+                data-selected-values="<%= JSON.stringify(selectedValues) %>"
+              >
+                <div class="ontology-filter-loading"><%= typeof previewOnly !== 'undefined' && previewOnly ? (selectedValues.join(', ') || 'Browse keywords in the catalog.') : 'Loading...' %></div>
+              </div>
+            <% } else { %>
+              <% section.choices.forEach(choice => { %>
+                <label class="catalog-filter-chip">
+                  <input
+                    type="checkbox"
+                    class="filter-option-input visually-hidden"
+                    data-filter-option="<%= section.key %>"
+                    name="<%= section.key %>"
+                    value="<%= choice %>"
+                    <%= selectedValues.includes(choice) ? 'checked' : '' %>
+                  />
+                  <span><%= choice %></span>
+                </label>
+              <% }) %>
+            <% } %>
+          </div>
+        </section>
+      <% }) %>
+
+      <input type="hidden" name="query" value="<%= typeof query !== 'undefined' ? query : '' %>">
+    </form>
+  </div>
+  <div class="catalog-filter-footer">
+    <button type="button" id="catalogClearFilters" class="btn btn-outline-secondary">Clear all</button>
+    <button type="button" id="catalogShowResults" class="btn btn-primary" data-bs-dismiss="offcanvas" disabled>Loading results…</button>
+  </div>
 </aside>

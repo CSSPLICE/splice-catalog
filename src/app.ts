@@ -20,7 +20,7 @@ import * as dotenv from 'dotenv';
 import { setup } from './admin-panel/adminjs-setup.js';
 import { AppDataSource } from './db/data-source.js';
 import { EventEmitter } from 'events';
-import { checkRole, roles } from './middleware/middleware.js';
+import { checkRole, hasRole, roles } from './middleware/middleware.js';
 
 const emitter = new EventEmitter();
 export const databaseReady = (async () => {
@@ -74,10 +74,9 @@ const oidc_config = {
 app.use(auth(oidc_config));
 
 app.use((req, res, next) => {
-  res.locals.user = req.oidc && req.oidc.user ? req.oidc.user : null;
+  res.locals.user = req.oidc?.isAuthenticated() ? req.oidc.user || null : null;
   res.locals.showLoginButton = req.path.startsWith('/instructions') && !req.oidc?.user;
-  const rolesClaim = req.oidc?.user?.['https://roles'] as string[] | undefined;
-  res.locals.isAdmin = rolesClaim?.includes(roles.admin) ?? false;
+  res.locals.isAdmin = hasRole(req, roles.admin);
   next();
 });
 

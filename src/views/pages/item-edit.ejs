@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+  <%- include('../partials/head') %>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/catalog-edit.css">
+  <body class="catalog-edit-page">
+    <%- include('../partials/header') %>
+    <div class="container my-4">
+      <main class="search-content">
+        <nav aria-label="Breadcrumb">
+          <ol class="breadcrumb small mb-3">
+            <li class="breadcrumb-item"><a href="/catalog">Catalogs</a></li>
+            <li class="breadcrumb-item"><a href="<%= catalogURL %>">SLC Item Catalog</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Edit Item</li>
+          </ol>
+        </nav>
+        <h1 class="header">Edit Catalog Item</h1>
+        <p class="mb-4">Update the information for <span id="catalogEditRecordTitle"><%= metadata.title || 'this catalog item' %></span>.</p>
+        <div id="catalogEditFeedback" class="alert" role="status" aria-live="polite" tabindex="-1" hidden>
+          <strong id="catalogEditFeedbackHeading" class="d-block"></strong>
+          <p id="catalogEditFeedbackMessage" class="mb-0"></p>
+          <button id="catalogEditRetry" class="btn btn-outline-secondary btn-sm mt-2" type="button" hidden>Retry Search Sync</button>
+          <a id="catalogEditReturn" class="btn btn-outline-secondary btn-sm mt-2" href="<%= returnTo %>" hidden>Return to catalog</a>
+        </div>
+        <noscript><p class="alert alert-warning">JavaScript is required to save changes in this editor.</p></noscript>
+        <form id="catalogEditForm" method="post" action="<%= updateURL %>" novalidate>
+          <p class="small text-muted">Fields marked <span aria-hidden="true">*</span> need a value when edited. Unchanged incomplete fields can be left as they are.</p>
+          <fieldset id="catalogEditFields">
+            <legend class="visually-hidden">Catalog item metadata</legend>
+            <% const scalarFields = [
+              { name: 'title', label: 'Exercise Title', required: true },
+              { name: 'platform_name', label: 'Platform', required: true },
+              { name: 'description', label: 'Description', multiline: true }
+            ]; %>
+            <% scalarFields.forEach(field => { %>
+              <div class="catalog-edit-field catalog-edit-wide mb-3">
+                <label for="edit-<%= field.name %>" class="form-label"><%= field.label %><% if (field.required) { %>&nbsp;<span class="text-danger" aria-hidden="true">*</span><% } %></label>
+                <div class="catalog-edit-control">
+                  <% if (field.multiline) { %>
+                    <textarea class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" rows="4" aria-describedby="error-<%= field.name %>"><%= metadata[field.name] ?? '' %></textarea>
+                  <% } else { %>
+                    <input class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" type="text" value="<%= metadata[field.name] ?? '' %>" aria-required="true" aria-describedby="error-<%= field.name %>">
+                  <% } %>
+                  <div id="error-<%= field.name %>" class="invalid-feedback" data-field-error="<%= field.name %>"></div>
+                </div>
+              </div>
+            <% }) %>
+            <div class="row gx-4">
+              <% const pairedFields = [
+                { name: 'iframe_url', label: 'Iframe URL', required: true, url: true },
+                { name: 'license', label: 'License' },
+                { name: 'author', label: 'Author', list: true, required: true },
+                { name: 'institution', label: 'Institution', list: true, required: true },
+                { name: 'keywords', label: 'Keywords', list: true, required: true },
+                { name: 'features', label: 'Features', list: true, required: true },
+                { name: 'natural_language', label: 'Natural Language', list: true, required: true },
+                { name: 'programming_language', label: 'Programming Language', list: true },
+                { name: 'protocol', label: 'Protocol', list: true },
+                { name: 'protocol_url', label: 'Protocol URL', list: true, url: true }
+              ]; %>
+              <% pairedFields.forEach(field => { %>
+                <div class="col-lg-6 mb-3">
+                  <div class="catalog-edit-field">
+                    <label for="edit-<%= field.name %>" class="form-label"><%= field.label %><% if (field.required) { %>&nbsp;<span class="text-danger" aria-hidden="true">*</span><% } %></label>
+                    <div class="catalog-edit-control">
+                      <% if (field.list) { %>
+                        <div class="catalog-edit-tags border rounded p-2" data-list-field="<%= field.name %>">
+                          <ul class="list-unstyled d-flex flex-wrap gap-1 mb-2" data-tags aria-label="<%= field.label %> values">
+                            <% (Array.isArray(metadata[field.name]) ? metadata[field.name] : []).forEach(value => { %>
+                              <li class="badge bg-primary bg-opacity-10 text-primary border catalog-edit-tag" data-value="<%= value %>"><span data-tag-text><%= value %></span><button type="button" class="btn-close ms-2" aria-label="Remove <%= value %>"></button></li>
+                            <% }) %>
+                          </ul>
+                          <div class="input-group input-group-sm">
+                            <input type="<%= field.url ? 'url' : 'text' %>" class="form-control" id="edit-<%= field.name %>" data-tag-input placeholder="Add a value…" aria-label="Add <%= field.label %> value" aria-required="<%= !!field.required %>" aria-describedby="listInputHelp error-<%= field.name %>" autocomplete="off">
+                            <button class="btn btn-outline-secondary" type="button" data-add-tag aria-label="Add <%= field.label %> value">Add</button>
+                          </div>
+                        </div>
+                      <% } else { %>
+                        <input class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" type="<%= field.url ? 'url' : 'text' %>" value="<%= metadata[field.name] ?? '' %>" aria-required="<%= !!field.required %>" aria-describedby="error-<%= field.name %>">
+                      <% } %>
+                      <div id="error-<%= field.name %>" class="invalid-feedback" data-field-error="<%= field.name %>"></div>
+                    </div>
+                  </div>
+                </div>
+              <% }) %>
+            </div>
+            <p class="small text-muted" id="listInputHelp">For lists, enter one value and press Enter or Add. Use the remove button to delete a value. Individual values cannot contain commas.</p>
+          </fieldset>
+          <div class="d-flex justify-content-end flex-wrap gap-2 border-top pt-3 mt-3">
+            <a id="catalogEditCancel" class="btn btn-outline-secondary" href="<%= returnTo %>">Cancel</a>
+            <button id="catalogEditSave" type="submit" class="btn btn-primary" disabled>Save Changes</button>
+          </div>
+        </form>
+      </main>
+    </div>
+    <%- include('../partials/footer') %>
+    <script src="/js/catalog-edit.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+  </body>
+</html>

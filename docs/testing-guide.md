@@ -64,3 +64,15 @@ The process also includes a classifcation process attempts to categorize based o
 2. Review validation issues and categorized items.
 
 ![Review Dashboard](./images/review-dashboard-collasped.png)
+
+## Bulk deletion: isolated checks and deployment prerequisite
+
+The bulk-deletion confirmation and recovery tokens are bounded, expiring, process-local state. Deployment requires one application worker. GitHub main specifies `exec_mode: fork` and `instances: 1`; the feature branch's older `process.yml` is intentionally unchanged. Repository configuration does not verify the running production deployment. Confirm the actual worker count before integration or deployment. Restarting or reloading the worker invalidates outstanding tokens safely; the administrator must obtain a new preview and confirm again. An unavailable recovery token requires targeted search-cleanup guidance, never another database deletion.
+
+The Phase 3 browser checks use real catalog templates and search resolution with in-memory repositories, mocked search transport, and fixture-only mutation endpoints. They do not start the application or connect to its database. With local Chrome and cached Bootstrap assets available, run:
+
+```sh
+TS_NODE_EXPERIMENTAL_RESOLVER=true TS_NODE_TRANSPILE_ONLY=true node --loader ts-node/esm --test --test-concurrency=1 tests/catalog-bulk-selection.test.mjs tests/catalog-bulk-delete.test.mjs tests/catalog-search-scope.test.mjs tests/admin-record-routing.test.mjs tests/catalog-individual-delete.test.mjs tests/catalog-individual-edit.test.mjs tests/catalog-delete-modal.test.mjs tests/catalog-edit-page.test.mjs tests/usage-analytics.test.mjs tests/usage-browser.test.mjs
+```
+
+The browser fixture writes desktop, mobile, and mobile-confirmation screenshots to `/tmp/splice-phase3`. Final isolated integration testing is a separate approval step after Phase 3; live catalog deletion and index rebuilding are outside these checks.

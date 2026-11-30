@@ -1,4 +1,5 @@
 <!-- TABLE FILE LOADED -->
+<div class="catalog-table-scroll" role="region" aria-label="Catalog records, scroll horizontally on small screens" tabindex="0">
 <table class="table table-striped">
     <%
         const truncateWords = (s, n = 20) => {
@@ -9,12 +10,18 @@
     %>
     <thead>
         <tr>
+            <% if (user && isAdmin) { %>
+                <th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select current page for deletion" disabled></th>
+            <% } %>
             <th scope="col">#</th>
             <th scope="col">Exercise Title</th>
             <th scope="col">Features</th>
             <th scope="col">Description</th>
             <th scope="col">Platform</th>
             <th scope="col">Keywords</th>
+            <% if (user && isAdmin) { %>
+                <th scope="col" class="catalog-row-actions"><span class="visually-hidden">Actions</span></th>
+            <% } %>
         </tr>
     </thead>
     <tbody class="table-group-divider">
@@ -31,46 +38,49 @@
                     const keywordsArr = Array.isArray(SLCItem.keywords) ? SLCItem.keywords : [];
                 %>
             <tr>
+                <% if (user && isAdmin) { %>
+                    <td class="catalog-selection-cell"><input type="checkbox" class="form-check-input catalog-select-record" data-record-id="<%= SLCItem.id %>" aria-label="Select <%= SLCItem.title %> for deletion" disabled></td>
+                <% } %>
                 <td><%= index + 1 %></td> 
                 <td scope="row">
-                    <% if (isSearchPage) { %>
-                <a href="/catalog/item/<%= encodeURIComponent(SLCItem.id) %>" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="<%= encodeURIComponent(SLCItem.persistentID) %>" style="text-decoration: underline; color: #0000EE;">
-                         <%= SLCItem.title %>
-                 </a>
-                <% } else { %>
-                 <a href="/catalog/item/<%= encodeURIComponent(SLCItem.id) %>" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="<%= encodeURIComponent(SLCItem.persistentID) %>" style="text-decoration: underline; color: #0000EE;">
-                 <%= SLCItem.title %>
-                </a>
-                <% } %>
+                    <a href="/catalog/item/<%= encodeURIComponent(SLCItem.id) %>" data-usage-entry-click data-catalog-type="SLC_ITEM" data-item-identifier="<%= encodeURIComponent(SLCItem.persistentID) %>" style="text-decoration: underline; color: #0000EE;"><%= SLCItem.title %></a>
                 </td>
                 <td>
-                    <%
-                    let featureList = [];
-                    if (Array.isArray(SLCItem.features)) {
-                        featureList = SLCItem.features;
-                    }
-                    else if (typeof SLCItem.features === 'string') {
-                        featureList = SLCItem.features.split(/\s*, \s*/).filter(Boolean);
-                    }
-                    %>
-                    <%- featureList.map(feature => `<a href="#" class="feature-link" data-feature="${feature.trim()}">${feature.trim()}</a>`).join(', ') %>
+                    <% featuresArr.forEach((feature, index) => { const value = String(feature).trim(); %>
+                        <a href="#" class="feature-link" data-feature="<%= value %>"><%= value %></a><% if (index < featuresArr.length - 1) { %>, <% } %>
+                    <% }) %>
                 </td>
                 <td>
                     <span class="short-description" data-description="<%= SLCItem.description || '' %>" style="cursor: pointer;">
-                        <%- truncateWords(SLCItem.description, 20) %>
+                        <%= truncateWords(SLCItem.description, 20) %>
                     </span>
                 </td>
-                <td><a href="<%= SLCItem.iframe_url %>" target="_blank" data-usage-external-click data-item-persistent-id="<%= encodeURIComponent(SLCItem.persistentID) %>" data-link-type="iframe_url"><%= SLCItem.platform_name %></a></td>
                 <td>
-                    <% SLCItem.keywords.forEach((keyword, index) => { %>
-                        <a href="#" class="keyword-link" data-keyword="<%= keyword %>" style="text-decoration: underline; color: #0000EE"><%= keyword %></a><% if (index < SLCItem.keywords.length - 1) { %>, <% } %>
+                    <% const iframeURL = safeCatalogURL(SLCItem.iframe_url); if (iframeURL) { %>
+                        <a href="<%= iframeURL %>" target="_blank" rel="noopener noreferrer" data-usage-external-click data-item-persistent-id="<%= encodeURIComponent(SLCItem.persistentID) %>" data-link-type="iframe_url"><%= SLCItem.platform_name %></a>
+                    <% } else { %><%= SLCItem.platform_name %><% } %>
+                </td>
+                <td>
+                    <% keywordsArr.forEach((keyword, index) => { %>
+                        <a href="#" class="keyword-link" data-keyword="<%= keyword %>" style="text-decoration: underline; color: #0000EE"><%= keyword %></a><% if (index < keywordsArr.length - 1) { %>, <% } %>
                     <% }); %>
                 </td>
+                <% if (user && isAdmin) { %>
+                    <td class="catalog-row-actions">
+                        <%- include('../partials/catalog-row-actions', { item: SLCItem, actionId: 'catalog-row-actions-' + index }) %>
+                    </td>
+                <% } %>
             </tr>
         <% }) %>
     <% } %>
     </tbody>
 </table>
+</div>
+<% if (user && isAdmin) { %>
+    <template id="catalogRowActionsTemplate">
+        <%- include('../partials/catalog-row-actions', { item: { id: '', title: '', persistentID: '' }, actionId: '' }) %>
+    </template>
+<% } %>
 <!-- Modal -->
 <div id="descriptionModal" class="modal" style="display: none; position: fixed; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.5);">
     <div class="modal-content" style="background-color: white; margin: 10% auto; padding: 20px; border-radius: 5px; width: 50%; position: relative;">

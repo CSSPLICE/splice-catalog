@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { catalogRenderHelpers } from '../src/utils/catalogRendering.ts';
 import { test } from 'node:test';
 import { existsSync } from 'node:fs';
 import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -318,6 +319,7 @@ test('dashboard rendering, unified exports, filters and responsive interactions'
   );
   stub(search, 'getEvents', async () => [], originals);
   const app = express();
+  Object.assign(app.locals, catalogRenderHelpers);
   app.set('views', resolve('src/views'));
   app.set('view engine', 'ejs');
   app.use(express.json());
@@ -1040,9 +1042,14 @@ test('dashboard rendering, unified exports, filters and responsive interactions'
               await page.goto(base + path, { waitUntil: 'networkidle0' });
               const header = await page.$eval('body > header', (node) => {
                 const style = getComputedStyle(node);
-                const nav = node.querySelector('.nav-link');
+                const nav = node.querySelector('.nav-link:not(.is-current):not(:hover):not(:focus)');
                 const input = node.querySelector('#query');
                 const button = node.querySelector('.btn-outline-light');
+                const sharedHeader = node.cloneNode(true);
+                sharedHeader.querySelectorAll('.is-current').forEach((link) => {
+                  link.classList.remove('is-current');
+                  link.removeAttribute('aria-current');
+                });
                 return {
                   background: style.backgroundColor,
                   color: getComputedStyle(nav).color,
@@ -1054,11 +1061,11 @@ test('dashboard rendering, unified exports, filters and responsive interactions'
                   buttonColor: getComputedStyle(button).color,
                   buttonBorder: getComputedStyle(button).borderColor,
                   links: [...node.querySelectorAll('.nav > li > a')].map((link) => link.getAttribute('href')),
-                  html: node.outerHTML,
+                  html: sharedHeader.outerHTML,
                 };
               });
               assert.equal(header.background, 'rgb(33, 37, 41)', path);
-              assert.equal(header.color, 'rgb(255, 255, 255)', path);
+              assert.equal(header.color, 'rgb(225, 229, 235)', path);
               assert.deepEqual(header.links, expectedLinks, path);
               if (publicHeader) assert.deepEqual(header, publicHeader, path);
               else publicHeader = header;
@@ -1076,7 +1083,7 @@ test('dashboard rendering, unified exports, filters and responsive interactions'
               await page.waitForSelector('.dropdown-menu.show');
               assert.equal(await page.$eval('#catalogDropdown', (node) => node.getAttribute('aria-expanded')), 'true');
               assert.deepEqual(
-                await page.$$eval('.dropdown-item', (nodes) => nodes.map((node) => node.getAttribute('href'))),
+                await page.$$eval('.site-navigation .dropdown-item', (nodes) => nodes.map((node) => node.getAttribute('href'))),
                 ['/toolcatalog/', '/catalog/', '/datasetcatalog/', '/ontology/tiles/'],
               );
               await page.keyboard.press('Escape');
