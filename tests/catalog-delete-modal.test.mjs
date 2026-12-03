@@ -331,8 +331,7 @@ test(
           );
           await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 15'));
           await page.select('#itemsPerPage', '10');
-          const links = await page.$$('.pagination-list a');
-          await links[1].click();
+          await page.click('[data-page-number="2"]');
           await page.waitForFunction(() => new URL(window.location.href).searchParams.get('page') === '2');
           const location = await page.evaluate(() => window.location.href),
             loads = pageLoads;
