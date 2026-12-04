@@ -642,7 +642,7 @@ test(
         async () => {
           await page.click('.catalog-select-record');
           await page.evaluate(() =>
-            [...document.querySelectorAll('.pagination-list a')].find((node) => node.textContent === '2').click(),
+            [...document.querySelectorAll('.pagination-list button[data-page-number]')].find((node) => node.textContent === '2').click(),
           );
           await page.click('.catalog-select-record');
           assert.equal(await count(), 2);

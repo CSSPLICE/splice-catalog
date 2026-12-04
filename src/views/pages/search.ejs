@@ -60,7 +60,22 @@
 
         <%- include('../pages/table', { items: results || [], isSearchPage: true }) %>
 
-        <div class="pagination"></div>
+        <nav class="pagination" aria-label="Content catalog pages">
+          <ul class="pagination-list">
+            <li><button type="button" class="page-link pagination-btn" data-page-action="first" disabled>« First</button></li>
+            <li><button type="button" class="page-link pagination-btn" data-page-action="previous" disabled>‹ Prev</button></li>
+            <li class="catalog-page-numbers"><ul class="pagination-list" id="catalogPageNumbers" aria-label="Page numbers"></ul></li>
+            <li><button type="button" class="page-link pagination-btn" data-page-action="next" disabled>Next ›</button></li>
+            <li><button type="button" class="page-link pagination-btn" data-page-action="last" disabled>Last »</button></li>
+          </ul>
+          <form id="catalogPageForm" class="catalog-page-form" novalidate>
+            <label for="catalogPageInput">Go to page:</label>
+            <input id="catalogPageInput" class="form-control" type="text" inputmode="numeric" pattern="[0-9]+" value="1" aria-describedby="catalogPageTotal catalogPageError" disabled>
+            <span id="catalogPageTotal">of 0</span>
+            <button type="submit" class="btn btn-primary" id="catalogPageGo" disabled>Go</button>
+          </form>
+          <p id="catalogPageError" class="small text-danger mb-0" role="alert" hidden></p>
+        </nav>
       </main>
     </div>
 

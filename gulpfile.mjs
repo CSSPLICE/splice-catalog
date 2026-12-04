@@ -2,7 +2,8 @@ import gulp from 'gulp';
 import ts from 'gulp-typescript';
 
 export function assets() {
-  return gulp.src('./src/public/**/*.*').pipe(gulp.dest('./dist/public'));
+  // Gulp 5 defaults to UTF-8; preserve image bytes when copying static assets.
+  return gulp.src('./src/public/**/*.*', { encoding: false }).pipe(gulp.dest('./dist/public'));
 }
 
 export function views() {
