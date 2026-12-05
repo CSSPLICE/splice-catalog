@@ -176,6 +176,13 @@ test(
         await page.waitForSelector('#catalogDeleteModal.show');
         await page.waitForFunction(() => document.activeElement.id === 'catalogDeleteCancel');
         assert.equal(await page.$eval('#catalogDeleteTitle', (e) => e.textContent), record.title);
+        assert.equal(await page.$eval('#catalogDeleteButtonLabel', (node) => node.textContent), 'Delete 1 record');
+        assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
+        assert.equal(
+          await page.$eval('#catalogSelectedRecordsList li', (node) => node.textContent),
+          `${record.title} — ID: ${record.id}`,
+        );
+        assert.equal(await page.$eval('#catalogBulkAcknowledgement', (node) => node.hidden), true);
         assert.equal(await page.$eval('#catalogDeletePlatform', (e) => e.textContent), record.platform);
         assert.equal(await page.$eval('#catalogDeletePlatform', (e) => e.hidden), !record.platform);
         return { record, button };

@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
@@ -13,6 +13,7 @@ import { slc_item_catalog } from '../src/db/entities/SLCItemCatalog.ts';
 import { slc_tools_catalog } from '../src/db/entities/SLCToolsCatalog.ts';
 import { dataset_catalog } from '../src/db/entities/DatasetCatalog.ts';
 import { SearchController } from '../src/controllers/SearchController.ts';
+import { catalogRenderHelpers } from '../src/utils/catalogRendering.ts';
 import { CatalogController } from '../src/controllers/CatalogController.ts';
 import { meilisearchService } from '../src/services/MeilisearchService.ts';
 import { createUsageRouter } from '../src/routes/usage.ts';
@@ -23,6 +24,7 @@ import searchRoutes from '../src/routes/search.ts';
 import apiRoutes from '../src/routes/api.ts';
 
 const executablePath = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const bootstrapCache = resolve('node_modules/.cache/usage-dashboard');
 async function eventually(predicate) {
   for (let i = 0; i < 60; i++) {
     if (predicate()) return;
@@ -34,7 +36,10 @@ async function eventually(predicate) {
 test(
   'trusted browser activations, search intent and failed analytics preserve navigation',
   {
-    skip: !existsSync(executablePath) ? 'Set CHROME_BIN to a local Chrome executable for browser tests' : false,
+    skip:
+      !existsSync(executablePath) || !existsSync(bootstrapCache + '/bootstrap.min.css')
+        ? 'Requires Chrome and the existing Bootstrap test cache'
+        : false,
     timeout: 120000,
   },
   async (t) => {
@@ -99,6 +104,7 @@ test(
     };
     meilisearchService.search = async () => items.map((record) => ({ ...record }));
     const app = express();
+    Object.assign(app.locals, catalogRenderHelpers);
     app.use(express.json());
     app.set('views', resolve('src/views'));
     app.set('view engine', 'ejs');
@@ -156,7 +162,21 @@ test(
       const normalUA = browserUA;
       await page.setUserAgent(normalUA);
       await page.setRequestInterception(true);
-      page.on('request', (request) => (request.url().startsWith(base) ? request.continue() : request.abort()));
+      page.on('request', (request) => {
+        if (request.url().startsWith(base)) return request.continue();
+        const name = request.url().includes('/css/bootstrap.min.css')
+          ? 'bootstrap.min.css'
+          : request.url().includes('/js/bootstrap.bundle.min.js')
+            ? 'bootstrap.bundle.min.js'
+            : null;
+        if (!name) return request.abort();
+        return request.respond({
+          status: 200,
+          contentType: name.endsWith('.css') ? 'text/css' : 'application/javascript',
+          headers: { 'access-control-allow-origin': '*' },
+          body: readFileSync(bootstrapCache + '/' + name),
+        });
+      });
       page.on('pageerror', (error) => errors.push(error.message));
       async function open(path) {
         await page.bringToFront();
@@ -266,8 +286,11 @@ test(
         await page.select('#itemsPerPage', '10');
         await page.click('.pagination-btn');
         assert.equal(await page.$eval('.pagination .active', (anchor) => anchor.textContent), '2');
-        await page.click('[data-filter-toggle="features"]');
-        await page.click('[data-filter-option="features"]');
+        await page.click('#catalogFiltersToggle');
+        await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
+        await page.click('[data-filter-option="features"] + span');
+        await page.click('#catalogFilterDrawer .btn-close');
+        await page.waitForSelector('.offcanvas-backdrop', { hidden: true });
         assert.equal(searches.length, 3);
         assert.ok(searches.every((event) => event.source === 'WEB'));
         await page.$eval('#query', (input) => {
@@ -359,7 +382,8 @@ test(
       AppDataSource.getRepository = originalRepository;
       meilisearchService.search = originalSearch;
       await mysql?.close();
-    if (originalOrigin === undefined) delete process.env.LIVE_USAGE_ORIGIN; else process.env.LIVE_USAGE_ORIGIN = originalOrigin;
+      if (originalOrigin === undefined) delete process.env.LIVE_USAGE_ORIGIN;
+      else process.env.LIVE_USAGE_ORIGIN = originalOrigin;
     }
   },
 );

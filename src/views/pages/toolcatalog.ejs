@@ -8,40 +8,56 @@
   };
 %>
 <%- include('../partials/head') -%>
+<link rel="stylesheet" href="/css/style.css">
 <%- include('../partials/header') -%>
-<body>
+<body class="catalog-page <%= user && isAdmin ? 'catalog-admin' : '' %>">
     <div class="container">
         <h2 class="header">Tools Catalog</h2>
+        <% const catalogAdminConfig = { catalog: 'tools', displayName: 'Tools Catalog', individualEndpoint: '/toolcatalog/', previewEndpoint: '/toolcatalog/bulk-delete/preview', executeEndpoint: '/toolcatalog/bulk-delete/execute', requiredAcknowledgement: 'DELETE TOOLS CATALOG', refreshURL: '/toolcatalog' }; %>
+        <% if (user && isAdmin) { %>
+          <%- include('../partials/catalog-admin-toolbar') %>
+        <% } %>
+        <div class="catalog-table-scroll" role="region" aria-label="Tools Catalog records, scroll horizontally on small screens" tabindex="0">
         <table class="table table-striped">
             <thead>
                 <tr>
+                    <% if (user && isAdmin) { %><th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select all displayed records for deletion" disabled></th><% } %>
                     <th scope="col">Tool</th>
                     <th scope="col">Resource</th>
                     <th scope="col">Description</th>
                     <th scope="col">License</th>
                     <th scope="col">Standards Support</th>
+                    <% if (user && isAdmin) { %><th scope="col" class="catalog-row-actions"><span class="visually-hidden">Actions</span></th><% } %>
                 </tr>
             </thead>
             <tbody>
                 <% toolsCatalog.forEach((tool) => { %>
                     <tr>
-                        <td><a href="/toolcatalog/item/<%= tool.id %>" data-usage-entry-click data-catalog-type="TOOL" data-item-identifier="<%= tool.id %>"><%= tool.platform_name %></a></td>
-                        <td><a href="<%= tool.url %>" target="_blank" rel="noopener" data-usage-external-click data-catalog-type="TOOL" data-item-identifier="<%= tool.id %>" data-link-type="tool_url">Open Tool</a></td>
+                    <% if (user && isAdmin) { %><td class="catalog-selection-cell"><input type="checkbox" class="form-check-input catalog-select-record" data-record-id="<%= tool.id %>" aria-label="Select <%= tool.platform_name %> for deletion" disabled></td><% } %>
+                    <td><a href="/toolcatalog/item/<%= tool.id %>" data-usage-entry-click data-catalog-type="TOOL" data-item-identifier="<%= tool.id %>"><%= tool.platform_name %></a></td>
+                        <td><% const resourceURL = safeCatalogURL(tool.url); if (resourceURL) { %><a href="<%= resourceURL %>" target="_blank" rel="noopener" data-usage-external-click data-catalog-type="TOOL" data-item-identifier="<%= tool.id %>" data-link-type="tool_url">Open Tool</a><% } %></td>
                         <td><span class="short-description" data-description="<%= tool.description || '' %>" style="cursor: pointer;">
-                            <%- truncateWords(tool.description, 20) %>
+                            <%= truncateWords(tool.description, 20) %>
                         </span></td>
                         <td><%= tool.license %></td>
                         <td><%= tool.interface%></td>
+                    <% if (user && isAdmin) { %><td class="catalog-row-actions"><%- include('../partials/catalog-row-actions', { item: { id: tool.id, title: tool.platform_name }, actionId: 'tool-actions-' + tool.id, catalogActions: { basePath: '/toolcatalog', usageType: 'TOOL' } }) %></td><% } %>
                     </tr>
                 <% }) %>
             </tbody>
         </table>
+        </div>
+        <% if (user && isAdmin) { %><%- include('../partials/catalog-admin-config', { catalogAdminConfig }) %><% } %>
     </div>
 
+    <% if (user && isAdmin) { %>
+      <%- include('../partials/catalog-delete-dialog', { catalogAdminConfig: {}, deletionAcknowledgement: 'DELETE TOOLS CATALOG', deletionWarning: 'This permanently deletes the confirmed records from the catalog. This action cannot be undone.' }) %>
+      <script src="/js/catalog-admin.js" defer></script>
+    <% } %>
     <!-- Description Modal -->
     <div id="descriptionModal" class="modal" style="display: none; position: fixed; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.5);">
       <div class="modal-content" style="background-color: white; margin: 10% auto; padding: 20px; border-radius: 5px; width: 50%; position: relative;">
-        <span class="close" onclick="closeModal()" style="cursor: pointer; position: absolute; top: 10px; right: 15px; font-size: 24px;">&times;</span>
+        <span class="close" style="cursor: pointer; position: absolute; top: 10px; right: 15px; font-size: 24px;">&times;</span>
         <p id="fullDescription" style="margin-top: 30px;"></p>
       </div>
     </div>
@@ -53,11 +69,11 @@
         const modal = document.getElementById("descriptionModal");
         const modalText = document.getElementById("fullDescription");
 
-        document.querySelectorAll(".short-description").forEach((el) => {
-          el.addEventListener("click", () => {
-            modalText.textContent = el.getAttribute("data-description") || "Detailed Description.";
-            modal.style.display = "block";
-          });
+        document.addEventListener("click", (event) => {
+          const el = event.target.closest(".short-description");
+          if (!el) return;
+          modalText.textContent = el.getAttribute("data-description") || "Detailed Description.";
+          modal.style.display = "block";
         });
 
         document.querySelector(".close").addEventListener("click", () => {

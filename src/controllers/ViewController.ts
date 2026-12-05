@@ -12,6 +12,7 @@ import { CreateDatasetCatalogDTO } from '../dtos/DatasetCatalogDTO.js';
 import { reviewController } from './ReviewController.js';
 import { ValidationManager } from '../services/ValidationManager.js';
 import { ValidationResults } from '../db/entities/ValidationResults.js';
+import { catalogRenderHelpers } from '../utils/catalogRendering.js';
 
 const validationResultsRepository = AppDataSource.getRepository(ValidationResults);
 const catalogRepository = AppDataSource.getRepository(slc_item_catalog);
@@ -58,9 +59,11 @@ export class ViewController {
   }
 
   async toolView(req: Request, res: Response) {
+    if (res.locals.isAdmin) res.set('Cache-Control', 'no-store');
     // Fetch SLC tools catalog data
     const toolsCatalog_data = await AppDataSource.getRepository(slc_tools_catalog).find();
     res.render('pages/toolcatalog', {
+      ...catalogRenderHelpers,
       toolsCatalog: toolsCatalog_data,
       title: 'Tools Catalog',
     });
@@ -91,9 +94,11 @@ export class ViewController {
   }
 
   async datasetCatalogView(req: Request, res: Response) {
+    if (res.locals.isAdmin) res.set('Cache-Control', 'no-store');
     try {
       const datasetCatalog_data = await AppDataSource.getRepository(dataset_catalog).find();
       res.render('pages/datasetcatalog', {
+        ...catalogRenderHelpers,
         datasets: datasetCatalog_data,
         title: 'Dataset Catalog',
       });

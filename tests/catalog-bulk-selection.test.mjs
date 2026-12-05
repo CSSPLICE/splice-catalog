@@ -586,6 +586,40 @@ test(
         await page.screenshot({ path: screenshots + '/mobile-selection.png' });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       });
+      await t.test(
+        'single selected record is prominent and partial selections have compact confirmed details',
+        async () => {
+          reset();
+          await open();
+          await page.click('.catalog-select-record');
+          await action();
+          await modal();
+          assert.equal(await page.$eval('#catalogDeleteTitle', (node) => node.textContent), seed[0].title);
+          assert.equal(await page.$eval('#catalogDeleteButtonLabel', (node) => node.textContent), 'Delete 1 record');
+          assert.equal(
+            await page.$eval('#catalogSelectedRecordsLabel', (node) => node.textContent),
+            'View selected records (1)',
+          );
+          assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
+          assert.equal(
+            await page.$eval('#catalogSelectedRecordsList li', (node) => node.textContent),
+            `${seed[0].title} — ID: 1`,
+          );
+          await close();
+          await page.click('#catalogSelectPage');
+          await action();
+          await modal();
+          assert.equal(await page.$eval('#catalogDeleteButtonLabel', (node) => node.textContent), 'Delete 25 records');
+          assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
+          assert.equal(await page.$eval('#catalogBulkAcknowledgement', (node) => node.hidden), true);
+          assert.equal(
+            await page.$eval('#catalogBulkConfirmationStatus', (node) => node.textContent),
+            'Selection verified.',
+          );
+          await close();
+          assert.equal(executions.length, 0);
+        },
+      );
       await t.test('button counts follow manual, page and all-page selections at catalog scale', async () => {
         reset();
         rows = new Map(
@@ -594,6 +628,8 @@ test(
             { ...clone(seed[0]), id: index + 1, persistentID: `urn:fixture:${index + 1}` },
           ]),
         );
+        rows.get(462).title = '';
+        rows.get(462).platform_name = '';
         await open();
         const checkboxes = await page.$$('.catalog-select-record');
         for (const checkbox of checkboxes.slice(0, 5)) await checkbox.click();
@@ -611,6 +647,40 @@ test(
         await action();
         await modal();
         assert.equal(previews.at(-1).ids.length, 462);
+        assert.equal(
+          await page.$eval('#catalogSelectedRecordsLabel', (node) => node.textContent),
+          'View selected records (462)',
+        );
+        assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
+        assert.equal(await page.$$eval('#catalogSelectedRecordsList li', (nodes) => nodes.length), 462);
+        assert.equal(
+          await page.$eval('#catalogSelectedRecordsList li:last-child', (node) => node.textContent),
+          'ID: 462',
+        );
+        assert.equal(await page.$eval('#catalogDeleteButtonLabel', (node) => node.textContent), 'Delete 462 records');
+        assert.equal(
+          await page.$eval('#catalogBulkAcknowledgement .alert', (node) => node.classList.contains('alert-warning')),
+          true,
+        );
+        await page.focus('#catalogSelectedRecordsLabel');
+        await page.keyboard.press('Enter');
+        const scroll = await page.$eval('#catalogSelectedRecords [role="region"]', (node) => ({
+          height: node.clientHeight,
+          total: node.scrollHeight,
+        }));
+        assert.ok(scroll.height <= 200 && scroll.total > scroll.height);
+        await page.focus('#catalogSelectedRecordsLabel');
+        await page.keyboard.press('Space');
+        assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
+        await close();
+        await page.setViewport({ width: 390, height: 844 });
+        await action();
+        await modal();
+        assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
+        await page.click('#catalogSelectedRecordsLabel');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.screenshot({ path: '/tmp/splice-content-compact-mobile.png', fullPage: false });
+
         assert.equal(await page.$eval('#catalogBulkAcknowledgement', (node) => node.hidden), false);
         assert.equal(await page.$eval('#catalogDeleteConfirm', (node) => node.disabled), true);
         await close();

@@ -20,10 +20,7 @@
             Download results
           </button>
           <% if (user && isAdmin) { %>
-            <button type="button" id="catalogBulkDelete" class="btn btn-danger" disabled>
-              <svg class="catalog-trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
-              <span id="catalogBulkDeleteLabel" aria-live="polite">Delete records (0)</span>
-            </button>
+            <%- include('../partials/catalog-delete-button') %>
           <% } %>
         </div>
 
@@ -65,53 +62,7 @@
     </div>
 
     <% if (user && isAdmin) { %>
-      <div class="modal fade catalog-delete-modal" id="catalogDeleteModal" tabindex="-1" aria-labelledby="catalogDeleteHeading" aria-describedby="catalogDeleteWarning" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-          <div class="modal-content">
-            <div class="modal-header">
-              <h2 class="modal-title fs-5" id="catalogDeleteHeading">Delete catalog record?</h2>
-              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close confirmation"></button>
-            </div>
-            <div class="modal-body">
-              <p class="fw-semibold mb-1" id="catalogDeleteTitle"></p>
-              <p class="text-muted mb-4" id="catalogDeletePlatform" hidden></p>
-              <div id="catalogBulkDetails" hidden>
-                <p id="catalogBulkScopeSummary"></p>
-                <p id="catalogBulkCriteria" class="small text-muted"></p>
-                <div id="catalogBulkAcknowledgement" class="mb-3" hidden>
-                  <p>The confirmed selection covers the entire catalog.</p>
-                  <label for="catalogBulkAcknowledgementInput" class="form-label">Type <strong>DELETE SLC ITEM CATALOG</strong> to confirm.</label>
-                  <input id="catalogBulkAcknowledgementInput" class="form-control" type="text" autocomplete="off" spellcheck="false">
-                </div>
-                <p id="catalogBulkConfirmationStatus" class="small" role="status" aria-live="polite"></p>
-              </div>
-              <p class="mb-0" id="catalogDeleteWarning">This permanently deletes this record from the catalog and search index. This action cannot be undone.</p>
-            </div>
-            <div class="modal-footer">
-              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="catalogDeleteCancel">Cancel</button>
-              <button type="button" class="btn btn-danger" id="catalogDeleteConfirm">
-                <span class="spinner-border spinner-border-sm me-2" id="catalogDeleteSpinner" aria-hidden="true" hidden></span><span id="catalogDeleteButtonLabel">Delete record</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="toast-container position-fixed top-0 end-0 p-3 catalog-delete-feedback">
-        <div class="toast bg-white" id="catalogDeleteToast" role="status" aria-live="polite" aria-atomic="true">
-          <div class="toast-header">
-            <strong class="me-auto" id="catalogDeleteFeedbackHeading"></strong>
-            <button type="button" class="btn-close ms-3" data-bs-dismiss="toast" aria-label="Dismiss notification"></button>
-          </div>
-          <div class="toast-body" id="catalogDeleteFeedbackMessage"></div>
-          <div class="px-3 pb-3" id="catalogSearchRecovery" hidden>
-            <p id="catalogSearchRecoverySummary" class="small mb-2"></p>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="catalogRetrySearchCleanup">Retry search cleanup</button>
-          </div>
-          <div class="px-3 pb-3" id="catalogBulkRefreshSection" hidden>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="catalogBulkRefresh">Refresh catalog results</button>
-          </div>
-        </div>
-      </div>
+      <%- include('../partials/catalog-delete-dialog') %>
     <% } %>
 
     <script type="application/json" id="catalogData"><%- serializeCatalogJSON({ items: results || [], filterSections: filterSections || [], selectedFilters: selectedFilters || {} }) %></script>

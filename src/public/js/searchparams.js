@@ -453,7 +453,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ? 'This confirmation expired. Close it and request a new preview.'
       : changed
         ? 'The selection or criteria changed. Request a new preview.'
-        : '';
+        : 'Selection verified.';
   }
 
   function selectionChanged() {
@@ -528,6 +528,9 @@ document.addEventListener('DOMContentLoaded', function () {
       `SLC Item Catalog — ${preview.count} ${preview.count === 1 ? 'record' : 'records'}`;
     document.getElementById('catalogDeletePlatform').hidden = true;
     document.getElementById('catalogBulkDetails').hidden = false;
+    document.getElementById('catalogBulkConfirmationStatus').hidden = false;
+    const name = window.catalogDeletePresentation.renderRecords(preview.ids, [...allItems, ...currentItems]);
+    if (name) document.getElementById('catalogDeleteTitle').textContent = name;
     document.getElementById('catalogBulkScopeSummary').textContent = {
       selected: 'Delete the selected records.',
       matching: 'Delete all records matching the current search and filters, across all pages.',
@@ -545,8 +548,9 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('catalogBulkAcknowledgementInput').value = '';
     document.getElementById('catalogDeleteWarning').textContent =
       'This permanently deletes these records from the catalog and search index. This action cannot be undone.';
-    document.getElementById('catalogDeleteButtonLabel').textContent =
-      `Delete ${preview.count} ${preview.count === 1 ? 'record' : 'records'}`;
+    document.getElementById('catalogDeleteButtonLabel').textContent = window.catalogDeletePresentation.deleteLabel(
+      preview.count,
+    );
     clearTimeout(confirmationTimer);
     confirmationTimer = setTimeout(syncBulkConfirmation, Math.max(1, preview.expiresAt - Date.now() + 1));
     syncBulkConfirmation();
@@ -921,11 +925,17 @@ document.addEventListener('DOMContentLoaded', function () {
     deleteOpener = button.closest('.dropdown').querySelector('.catalog-row-actions-toggle');
     document.getElementById('catalogDeleteHeading').textContent = 'Delete catalog record?';
     document.getElementById('catalogBulkDetails').hidden = true;
+    document.getElementById('catalogBulkAcknowledgement').hidden = true;
+    document.getElementById('catalogBulkConfirmationStatus').hidden = true;
     document.getElementById('catalogDeleteWarning').textContent =
       'This permanently deletes this record from the catalog and search index. This action cannot be undone.';
-    document.getElementById('catalogDeleteButtonLabel').textContent = 'Delete record';
+    document.getElementById('catalogDeleteButtonLabel').textContent = window.catalogDeletePresentation.deleteLabel(1);
     deleteConfirmButton.disabled = false;
-    document.getElementById('catalogDeleteTitle').textContent = pendingDeletion.title;
+    document.getElementById('catalogDeleteTitle').textContent =
+      window.catalogDeletePresentation.renderRecords(
+        [pendingDeletion.id],
+        [{ id: pendingDeletion.id, title: pendingDeletion.title, platform_name: pendingDeletion.platform }],
+      ) || `ID: ${pendingDeletion.id}`;
     const platform = document.getElementById('catalogDeletePlatform');
     platform.textContent = pendingDeletion.platform || '';
     platform.hidden = !pendingDeletion.platform;
@@ -941,8 +951,8 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('catalogDeleteButtonLabel').textContent = busy
       ? 'Deleting…'
       : pendingDeletion?.kind === 'bulk'
-        ? `Delete ${pendingDeletion.count} ${pendingDeletion.count === 1 ? 'record' : 'records'}`
-        : 'Delete record';
+        ? window.catalogDeletePresentation.deleteLabel(pendingDeletion.count)
+        : window.catalogDeletePresentation.deleteLabel(1);
     syncBulkConfirmation();
   }
 
