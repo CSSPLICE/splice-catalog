@@ -11,7 +11,6 @@ import { ValidationJobConstraint } from '../db/entities/ValidationJobConstraint.
 import { AdminJS, ComponentLoader, ResourceOptions, ActionRequest, ActionResponse } from 'adminjs';
 import { Database, Resource } from '@adminjs/typeorm';
 import AdminJSExpress from '@adminjs/express';
-import { fileURLToPath } from 'node:url';
 import { SlcItemAdminResource } from './SlcItemAdminResource.js';
 import { ItemClassificationAdminResource } from './ItemClassificationAdminResource.js';
 const { buildRouter } = AdminJSExpress;
@@ -44,15 +43,16 @@ export function setup() {
     },
   };
 
+  const slcOptions: ResourceOptions = {
+    ...customOptions,
+    actions: {
+      ...customOptions.actions,
+      delete: { isAccessible: false, isVisible: false },
+      bulkDelete: { isAccessible: false, isVisible: false },
+    },
+  };
+
   const componentLoader = new ComponentLoader();
-  for (const [name, file] of [
-    ['Application', 'SelectionPlacement'],
-    ['Breadcrumbs', 'SLCListDeleteSlot'],
-    ['RecordsTable', 'SLCSelectedDeleteTable'],
-    ['SelectedRecords', 'SLCSelectedDeleteToolbar'],
-  ]) {
-    componentLoader.override(name, fileURLToPath(new URL(`./components/${file}.jsx`, import.meta.url)));
-  }
 
   const itemsResource = new SlcItemAdminResource(slc_item_catalog);
   const adminJs = new AdminJS({
@@ -60,7 +60,7 @@ export function setup() {
     resources: [
       {
         resource: itemsResource,
-        options: customOptions,
+        options: slcOptions,
       },
       {
         resource: slc_tools_catalog,

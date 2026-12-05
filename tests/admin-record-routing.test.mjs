@@ -1,7 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { before, beforeEach, test } from 'node:test';
-import AdminJS, { ApiController, Filter, ValidationError, ViewHelpers } from 'adminjs';
+import AdminJS, { ApiController, Filter, ForbiddenError, ValidationError, ViewHelpers } from 'adminjs';
+import AdminJSExpress from '@adminjs/express';
 import { Resource } from '@adminjs/typeorm';
 import { matchRoutes } from 'react-router';
 import { AppDataSource } from '../src/db/data-source.ts';
@@ -14,7 +15,7 @@ import { meilisearchService } from '../src/services/MeilisearchService.ts';
 
 // Real metadata, adapters and AdminJS controllers; all persistence and search I/O is in memory.
 let items, classifications, removed, indexed, savedReferences, queries;
-let itemResource, classificationResource, api, helpers;
+let itemResource, classificationResource, api, helpers, configuredAdmin, setup;
 const persistentID = (id) => `https://example.test/exercises/${id}/a%2Fb?x=1&y=two#fragment`;
 
 function matches(row, where = {}) {
@@ -56,6 +57,16 @@ before(async () => {
   AppDataSource.createQueryRunner = () => {
     throw new Error('Database access is forbidden in admin tests');
   };
+  // Load the real setup with only Express mounting intercepted; no server or watcher is started.
+  const originalBuildRouter = AdminJSExpress.buildRouter;
+  AdminJSExpress.buildRouter = (admin) => {
+    configuredAdmin = admin;
+  };
+  try {
+    ({ setup } = await import('../src/admin-panel/adminjs-setup.ts'));
+  } finally {
+    AdminJSExpress.buildRouter = originalBuildRouter;
+  }
   slc_item_catalog.findOneBy = async (where) => {
     queries.push({ model: 'items', where });
     return itemInstance([...items.values()].find((row) => matches(row, where)));
@@ -133,12 +144,18 @@ beforeEach(() => {
   indexed = [];
   savedReferences = [];
   queries = [];
-  itemResource = new SlcItemAdminResource(slc_item_catalog);
-  classificationResource = new ItemClassificationAdminResource(ItemClassification, itemResource);
-  const admin = new AdminJS({
-    resources: [itemResource, classificationResource, new Resource(OntologyClasses)],
-    rootPath: '/admin',
-  });
+  const originalWatch = AdminJS.prototype.watch;
+  AdminJS.prototype.watch = async () => {};
+  try {
+    setup();
+  } finally {
+    AdminJS.prototype.watch = originalWatch;
+  }
+  const admin = configuredAdmin;
+  itemResource = admin.findResource('slc_item_catalog');
+  classificationResource = admin.findResource('ItemClassification');
+  assert.ok(itemResource instanceof SlcItemAdminResource);
+  assert.ok(classificationResource instanceof ItemClassificationAdminResource);
   api = new ApiController({ admin }, { email: 'admin@example.test' });
   helpers = new ViewHelpers(admin);
 });
@@ -205,38 +222,74 @@ test('built-in edit saves the selected entity and retains its persistent ID and 
   assert.equal(indexed[0].persistentID, persistentID(42));
 });
 
-test('individual delete previews on GET, then removes the numeric selection through the entity hook', async () => {
-  const preview = await api.recordAction(recordRequest(itemResource, 42, 'delete'), {});
-  assert.equal(preview.record.id, 42);
+test('individual delete is hidden and GET/POST execution is forbidden without removal or indexing', async () => {
+  const before = structuredClone([...items]);
+  const record = await itemResource.findOne('42');
+  const action = itemResource.decorate().actions.delete;
+  assert.equal(action.isAccessible({ record }), false);
+  assert.equal(action.isVisible({ record }), false);
+  assert.throws(() => action.canInvokeAction({ record }), ForbiddenError);
+  assert.ok(!record.toJSON().recordActions.some(({ name }) => name === 'delete'));
+  for (const method of ['get', 'post']) {
+    const response = await api.recordAction(recordRequest(itemResource, 42, 'delete', method), {});
+    assert.equal(response.notice.type, 'error');
+    assert.equal(response.record.baseError.type, 'ForbiddenError');
+    assert.deepEqual(response.record.params, {});
+  }
+  assert.deepEqual([...items], before);
   assert.deepEqual(removed, []);
-  const response = await api.recordAction(recordRequest(itemResource, 42, 'delete', 'post'), {});
-  assert.equal(response.notice.type, 'success');
-  assert.deepEqual(removed, [{ id: 42, persistentID: persistentID(42) }]);
-  assert.deepEqual(indexed, [{ deletedId: 42 }]);
-  assert.equal(items.has(41), true);
+  assert.deepEqual(indexed, []);
 });
 
 for (const count of [1, 3, 100]) {
-  test(`built-in bulk selection and deletion resolve exactly ${count} numeric IDs`, async () => {
+  test(`bulk selection resolves ${count} numeric IDs but GET/POST deletion is hidden and forbidden`, async () => {
     const ids = Array.from({ length: count }, (_, i) => String(i + 1));
+    const before = structuredClone([...items]);
+    const records = await itemResource.findMany(ids);
+    assert.deepEqual(
+      records.map((record) => String(record.id())),
+      ids,
+    );
+    assert.ok(records.every((record) => !record.toJSON().bulkActions.some(({ name }) => name === 'bulkDelete')));
+    const action = itemResource.decorate().actions.bulkDelete;
+    assert.equal(action.isAccessible({ records }), false);
+    assert.equal(action.isVisible({ records }), false);
+    assert.throws(() => action.canInvokeAction({ records }), ForbiddenError);
     const request = resourceRequest(itemResource, 'bulkDelete', { recordIds: ids.join(',') });
-    const preview = await api.bulkAction(request, {});
-    assert.deepEqual(
-      preview.records.map((record) => String(record.id)),
-      ids,
-    );
-    assert.equal(removed.length, 0);
-    const response = await api.bulkAction({ ...request, method: 'post' }, {});
-    assert.equal(response.notice.type, 'success');
-    assert.deepEqual(
-      removed.map((row) => String(row.id)),
-      ids,
-    );
-    assert.equal(items.size, 105 - count);
-    assert.equal(items.get(105).persistentID, persistentID(105));
-    assert.equal(indexed.length, count);
+    for (const method of ['get', 'post']) {
+      const response = await api.bulkAction({ ...request, method }, {});
+      assert.equal(response.notice.type, 'error');
+      assert.equal(response.record.baseError.type, 'ForbiddenError');
+      assert.deepEqual(response.records, []);
+    }
+    assert.deepEqual([...items], before);
+    assert.deepEqual(removed, []);
+    assert.deepEqual(indexed, []);
   });
 }
+
+test('the SLC list retains default pagination, explicit page sizes and non-deletion actions', async () => {
+  for (const [query, count] of [
+    [{}, 100],
+    [{ perPage: '25' }, 25],
+  ]) {
+    const response = await api.resourceAction(resourceRequest(itemResource, 'list', query), {});
+    assert.equal(response.meta.perPage, count);
+    assert.equal(response.records.length, count);
+    assert.ok(
+      response.records.every(
+        (record) =>
+          ![...record.recordActions, ...record.bulkActions].some(({ name }) => ['delete', 'bulkDelete'].includes(name)),
+      ),
+    );
+  }
+  for (const name of ['list', 'show', 'edit', 'new']) {
+    const action = itemResource.decorate().actions[name];
+    assert.equal(action.action.handler, AdminJS.ACTIONS[name].handler);
+    assert.equal(action.isAccessible({}), true);
+    assert.equal(action.isVisible({}), true);
+  }
+});
 
 test('numeric lookup rejects URL IDs and malformed values without querying MySQL', async () => {
   for (const id of [persistentID(42), '42junk', '-1', '0', '1.5', '9007199254740992']) {

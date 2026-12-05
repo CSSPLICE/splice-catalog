@@ -19,7 +19,7 @@ const slotSelector = '[data-testid="slc-delete-selected-slot"]';
 const fixturePid = (id) => `https://example.test/exercise/${id}/a%2Fb?x=1&y=2#section`;
 
 test(
-  'selected deletion uses the stock AdminJS list, confirmation and backend with production JSX assets',
+  'SLC deletion is disabled in the real AdminJS UI and API while other resources and builds are preserved',
   { timeout: 180000 },
   async (t) => {
     assert.ok(existsSync(executablePath), 'Set CHROME_BIN to a local Chrome executable');
@@ -42,6 +42,7 @@ test(
       AppDataSource.createQueryRunner = () => {
         throw new Error('Real database access is forbidden in these tests');
       };
+      const otherRemovals = [];
       const removed = [],
         bulkPosts = [],
         bulkGets = [],
@@ -95,7 +96,15 @@ test(
         storage.get(slc_item_catalog).delete(this.id);
         return this;
       };
+      for (const model of [slc_tools_catalog, dataset_catalog]) {
+        model.prototype.remove = async function () {
+          otherRemovals.push({ resourceId: new model().constructor.name, id: this.id });
+          storage.get(model).delete(this.id);
+          return this;
+        };
+      }
       function reset() {
+        otherRemovals.length = 0;
         removed.length = 0;
         bulkPosts.length = 0;
         bulkGets.length = 0;
@@ -150,14 +159,22 @@ test(
         AdminJS.prototype.watch = originalWatch;
       }
 
+      assert.deepEqual(admin.componentLoader.getComponents(), {}, 'the retained overrides must be unregistered');
+
       const api = new ApiController({ admin }, { email: 'synthetic-admin@example.test' });
       await t.test(
-        'unsafe action is absent on all catalogs and existing bulk handlers/adapters are preserved',
+        'unsafe global action stays absent, pagination and resource actions/adapters are preserved',
         async () => {
           for (const id of [resourceId, 'slc_tools_catalog', 'dataset_catalog']) {
             const resource = admin.findResource(id);
             assert.equal(resource.decorate().actions.deleteAll, undefined);
-            assert.equal(resource.decorate().actions.bulkDelete.action.handler, AdminJS.ACTIONS.bulkDelete.handler);
+            for (const name of ['delete', 'bulkDelete', 'list', 'show', 'edit', 'new']) {
+              const action = resource.decorate().actions[name];
+              assert.equal(action.action.handler, AdminJS.ACTIONS[name].handler);
+              const enabled = id !== resourceId || !['delete', 'bulkDelete'].includes(name);
+              assert.equal(action.isAccessible({}), enabled);
+              assert.equal(action.isVisible({}), enabled);
+            }
             for (const method of ['get', 'post']) {
               await assert.rejects(
                 api.resourceAction({ params: { resourceId: id, action: 'deleteAll' }, query: {}, method }, {}),
@@ -185,22 +202,8 @@ test(
         },
       );
 
-      // A synthetic extra action verifies that removing the old button preserves other toolbar controls.
-      const itemResource = admin.findResource(resourceId);
-      itemResource.decorate().actions.keepSelection = new ActionDecorator({
-        action: {
-          name: 'keepSelection',
-          label: 'Keep selection action',
-          actionType: 'bulk',
-          component: false,
-          handler: async () => ({ records: [] }),
-        },
-        admin,
-        resource: itemResource,
-      });
-
       await t.test(
-        'the actual Gulp task copies JSX assets and AdminJS bundles the copied production files',
+        'the Gulp task retains all four JSX files but the production bundle excludes the overrides',
         async () => {
           const { adminComponents } = await import('../gulpfile.mjs');
           const project = join(directory, 'packaging');
@@ -237,7 +240,10 @@ test(
             .setInputOption('input', entry)
             .setOutputOption('file', join(directory, 'production-bundle.js'));
           await componentsBundler.build();
-          assert.match(await readFile(join(directory, 'production-bundle.js'), 'utf8'), /Delete selected/);
+          assert.doesNotMatch(
+            await readFile(join(directory, 'production-bundle.js'), 'utf8'),
+            /Delete selected|SelectionPlacement|SLCListDeleteSlot|SLCSelectedDeleteTable|SLCSelectedDeleteToolbar/,
+          );
         },
       );
 
@@ -247,6 +253,10 @@ test(
       const bundlePath = join(directory, 'bundle.js');
       componentsBundler.setInputOption('input', entry).setOutputOption('file', bundlePath);
       await componentsBundler.build();
+      assert.doesNotMatch(
+        await readFile(bundlePath, 'utf8'),
+        /Delete selected|SelectionPlacement|SLCListDeleteSlot|SLCSelectedDeleteTable|SLCSelectedDeleteToolbar/,
+      );
       const app = express();
       const router = express.Router();
       router.use((req, res, next) => {
@@ -274,185 +284,131 @@ test(
       page.on('request', (request) => (request.url().startsWith(base) ? request.continue() : request.abort()));
       async function open(path = listPath) {
         await page.goto(`${base}${path}`, { waitUntil: 'networkidle0' });
-        if (path.startsWith(listPath) && !/\/records\//.test(path)) await page.waitForSelector(buttonSelector);
+        if (path.startsWith(listPath) && !/\/records\//.test(path))
+          await page.waitForSelector('[data-css="slc_item_catalog-list-table-wrapper"]');
       }
-      async function countIs(count) {
-        await page.waitForFunction(
-          (selector, n) => {
-            const button = document.querySelector(selector);
-            return button?.textContent.trim() === `Delete selected (${n})` && button.disabled === (n === 0);
-          },
-          {},
+      async function noDeletionControls() {
+        for (const selector of [
           buttonSelector,
-          count,
-        );
-        assert.equal(await page.$$eval(buttonSelector, (buttons) => buttons.length), 1);
+          slotSelector,
+          '[data-testid="action-delete"]',
+          '[data-testid="action-bulkDelete"]',
+          '[data-testid="action-deleteAll"]',
+        ]) {
+          assert.equal(await page.$$eval(selector, (nodes) => nodes.length), 0, selector);
+        }
+        assert.doesNotMatch(await page.$eval('body', (node) => node.textContent), /Delete selected/);
       }
       async function select(id) {
         await page.click(`[data-id="${id}"] input[type="checkbox"]`);
       }
-      async function confirmView(count) {
-        await page.click(buttonSelector);
-        await page.waitForSelector('#drawerPortal table tbody tr');
-        await page.waitForFunction(
-          (n) => document.querySelectorAll('#drawerPortal table tbody tr').length === n,
-          {},
-          count,
-        );
-        assert.equal(bulkPosts.length, 0);
-        assert.equal(removed.length, 0);
-        assert.equal(new URL(page.url()).pathname, `${listPath}/bulk/bulkDelete`);
-        assert.equal(bulkGets.at(-1).length, count);
-        assert.equal(await page.$$eval(buttonSelector, (buttons) => buttons.length), 1);
-      }
-      async function cancel() {
-        await page.click('#drawerPortal a');
-        await page.waitForFunction(() => !location.pathname.includes('/bulk/'));
-        assert.equal(removed.length, 0);
-        assert.equal(bulkPosts.length, 0);
-      }
+      await t.test('the default list has no deletion controls or orphaned disabled button', async () => {
+        reset();
+        await open();
+        await noDeletionControls();
+        assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 100);
+        assert.equal(await page.$$eval('tbody [data-id] input[type="checkbox"]', (nodes) => nodes.length), 0);
+        assert.deepEqual(bulkPosts, []);
+      });
 
-      await t.test(
-        'zero selection is disabled and only one primary delete button occupies the top-right header',
-        async () => {
-          reset();
-          await open();
-          await countIs(0);
-          assert.equal(await page.$$eval('[data-testid="action-deleteAll"]', (nodes) => nodes.length), 0);
-          const geometry = await page.$eval(slotSelector, (slot) => {
-            const header = slot.closest('[data-css="slc_item_catalog-list-action-header"]');
-            const a = slot.getBoundingClientRect(),
-              b = header.getBoundingClientRect();
-            return { rightDifference: b.right - a.right, topDifference: a.top - b.top, inHeader: Boolean(header) };
-          });
-          assert.equal(geometry.inHeader, true);
-          assert.ok(Math.abs(geometry.rightDifference) < 30);
-          assert.ok(Math.abs(geometry.topDifference) < 30);
-          assert.equal(await page.$$eval('tbody [data-id] input[type="checkbox"]', (nodes) => nodes.length), 100);
-          assert.deepEqual(bulkPosts, []);
+      // A synthetic extra action verifies that removing the old button preserves other toolbar controls.
+      const itemResource = admin.findResource(resourceId);
+      itemResource.decorate().actions.keepSelection = new ActionDecorator({
+        action: {
+          name: 'keepSelection',
+          label: 'Keep selection action',
+          actionType: 'bulk',
+          component: false,
+          handler: async () => ({ records: [] }),
         },
-      );
-
-      for (const count of [1, 3, 100]) {
-        await t.test(`${count} selected records retain the counter, stock confirmation and cancellation`, async () => {
-          reset();
-          await open();
-          if (count === 100) await page.click('thead input[type="checkbox"]');
-          else for (let id = 1; id <= count; id++) await select(id);
-          await countIs(count);
-          assert.equal(await page.$$eval('caption [data-testid="action-bulkDelete"]', (nodes) => nodes.length), 0);
-          assert.equal(await page.$$eval('caption [data-testid="action-keepSelection"]', (nodes) => nodes.length), 1);
-          assert.match(await page.$eval('caption', (node) => node.textContent), new RegExp(String(count)));
-          await confirmView(count);
-          assert.match(
-            await page.$eval('#drawerPortal', (node) => node.textContent),
-            count === 1 ? /record/i : new RegExp(String(count)),
-          );
-          await cancel();
-          assert.equal(storage.get(slc_item_catalog).size, 105);
-          await countIs(count);
-        });
-      }
+        admin,
+        resource: itemResource,
+      });
 
       for (const count of [1, 3, 100]) {
         await t.test(
-          `final confirmation delegates exactly ${count} selected numeric IDs to the unchanged handler`,
+          `${count} selected records retain the stock counter and other actions without deletion controls`,
           async () => {
             reset();
             await open();
             if (count === 100) await page.click('thead input[type="checkbox"]');
             else for (let id = 1; id <= count; id++) await select(id);
-            await countIs(count);
-            await confirmView(count);
-            await page.click('#drawerPortal [data-css="slc_item_catalog-bulkDelete-drawer-footer"] button');
-            await page.waitForFunction(() => !location.pathname.includes('/bulk/'));
-            await countIs(0);
-            const ids = Array.from({ length: count }, (_, index) => index + 1);
-            assert.deepEqual(bulkPosts, [ids]);
-            assert.deepEqual(removed, ids);
-            assert.equal(storage.get(slc_item_catalog).size, 105 - count);
-            assert.equal(storage.get(slc_item_catalog).get(105).persistentID, fixturePid(105));
+            await page.waitForSelector('caption [data-testid="action-keepSelection"]');
+            await page.waitForFunction(
+              (n) => document.querySelector('caption')?.textContent.includes(String(n)),
+              {},
+              count,
+            );
+            await noDeletionControls();
+            assert.equal(await page.$$eval('caption [data-testid="action-keepSelection"]', (nodes) => nodes.length), 1);
+            assert.deepEqual(removed, []);
+            assert.deepEqual(bulkGets, []);
+            assert.deepEqual(bulkPosts, []);
+            assert.equal(storage.get(slc_item_catalog).size, 105);
           },
         );
       }
 
-      await t.test(
-        'filtering alone never deletes and only explicit filtered selections reach confirmation',
-        async () => {
-          reset();
-          await open(`${listPath}?filters.platform_name=Beta`);
-          await countIs(0);
-          assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 5);
-          assert.deepEqual(removed, []);
-          await select(102);
-          await select(104);
-          await countIs(2);
-          await confirmView(2);
-          assert.deepEqual(bulkGets.at(-1), [102, 104]);
-          await page.click('#drawerPortal [data-css="slc_item_catalog-bulkDelete-drawer-footer"] button');
-          await page.waitForFunction(() => !location.pathname.includes('/bulk/'));
-          await countIs(0);
-          assert.deepEqual(removed, [102, 104]);
-          assert.equal(storage.get(slc_item_catalog).has(101), true);
-          assert.equal(storage.get(slc_item_catalog).has(1), true);
-        },
-      );
+      await t.test('filtered selections preserve records and have no deletion controls', async () => {
+        reset();
+        await open(`${listPath}?filters.platform_name=Beta`);
+        assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 5);
+        await select(102);
+        await select(104);
+        await page.waitForSelector('caption [data-testid="action-keepSelection"]');
+        await noDeletionControls();
+        assert.deepEqual(bulkGets, []);
+        assert.deepEqual(bulkPosts, []);
+        assert.deepEqual(removed, []);
+        assert.equal(storage.get(slc_item_catalog).size, 105);
+      });
 
-      await t.test(
-        'List, Show and Edit navigation preserves numeric routing and never duplicates the portal',
-        async () => {
-          reset();
-          await open();
-          await page.hover('[data-id="42"] [data-testid="actions-dropdown"]');
-          await page.waitForSelector('[data-id="42"] [data-testid="action-show"]', { visible: true });
-          await page.click('[data-id="42"] [data-testid="action-show"]');
-          await page.waitForFunction(() => location.pathname.endsWith('/records/42/show'));
-          await page.waitForSelector('[data-testid="property-show-title"]');
-          assert.match(await page.content(), /Exercise 042/);
-          assert.equal(await page.$$eval(buttonSelector, (nodes) => nodes.length), 0);
-          await page.click('[data-testid="action-edit"]');
-          await page.waitForFunction(() => location.pathname.endsWith('/records/42/edit'));
-          await page.waitForSelector('input[name="title"]');
-          assert.equal(await page.$eval('input[name="title"]', (node) => node.value), 'Exercise 042');
-          assert.equal(await page.$$eval(buttonSelector, (nodes) => nodes.length), 0);
-          await page.locator('[data-css="slc_item_catalog-edit-breadcrumbs"] a:nth-child(2)').click();
-          await countIs(0);
-          assert.equal(storage.get(slc_item_catalog).get(42).persistentID, fixturePid(42));
-        },
-      );
+      await t.test('List, Show and Edit navigation preserves numeric routing without deletion controls', async () => {
+        reset();
+        await open();
+        await page.hover('[data-id="42"] [data-testid="actions-dropdown"]');
+        await page.waitForSelector('[data-id="42"] [data-testid="action-show"]', { visible: true });
+        await page.click('[data-id="42"] [data-testid="action-show"]');
+        await page.waitForFunction(() => location.pathname.endsWith('/records/42/show'));
+        await page.waitForSelector('[data-testid="property-show-title"]');
+        assert.match(await page.content(), /Exercise 042/);
+        await noDeletionControls();
+        await page.click('[data-testid="action-edit"]');
+        await page.waitForFunction(() => location.pathname.endsWith('/records/42/edit'));
+        await page.waitForSelector('input[name="title"]');
+        assert.equal(await page.$eval('input[name="title"]', (node) => node.value), 'Exercise 042');
+        await noDeletionControls();
+        await page.locator('[data-css="slc_item_catalog-edit-breadcrumbs"] a:nth-child(2)').click();
+        await noDeletionControls();
+        assert.equal(storage.get(slc_item_catalog).get(42).persistentID, fixturePid(42));
+      });
 
-      await t.test('mobile placement and keyboard activation use the same confirmation flow', async () => {
+      await t.test('mobile list and selection have no deletion controls', async () => {
         reset();
         try {
           await page.setViewport({ width: 375, height: 900 });
           await open();
-          await countIs(0);
-          const position = await page.$eval(buttonSelector, (button) => {
-            const rect = button.getBoundingClientRect();
-            return { left: rect.left, right: rect.right };
-          });
-          assert.ok(position.left >= 0 && position.right <= 375);
+          await noDeletionControls();
           await select(1);
-          await countIs(1);
-          await page.focus(buttonSelector);
-          await page.keyboard.press('Enter');
-          await page.waitForSelector('#drawerPortal table tbody tr');
-          assert.deepEqual(bulkGets.at(-1), [1]);
-          await cancel();
+          await page.waitForSelector('caption [data-testid="action-keepSelection"]');
+          await noDeletionControls();
+          assert.deepEqual(removed, []);
+          assert.deepEqual(bulkGets, []);
+          assert.deepEqual(bulkPosts, []);
         } finally {
           await page.setViewport({ width: 1440, height: 1000 });
         }
       });
 
       await t.test(
-        'empty results and pagination keep a single disabled control; other catalogs retain their toolbar',
+        'empty results and pagination have no deletion controls; other catalogs retain deletion actions',
         async () => {
           reset();
           await open(`${listPath}?filters.platform_name=Missing`);
-          await countIs(0);
+          await noDeletionControls();
           assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 0);
           await open(`${listPath}?page=2`);
-          await countIs(0);
+          await noDeletionControls();
           assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 5);
           for (const id of ['slc_tools_catalog', 'dataset_catalog']) {
             await open(`/admin/resources/${id}`);
@@ -460,8 +416,67 @@ test(
             await select(1);
             await page.waitForSelector('caption [data-testid="action-bulkDelete"]');
             assert.equal(await page.$$eval(buttonSelector, (nodes) => nodes.length), 0);
+            await page.hover('[data-id="1"] [data-testid="actions-dropdown"]');
+            await page.waitForSelector('[data-id="1"] [data-testid="action-delete"]', { visible: true });
             assert.equal(await page.$$eval(slotSelector, (nodes) => nodes.length), 0);
           }
+        },
+      );
+
+      await t.test('direct SLC delete and bulkDelete HTTP requests are forbidden without side effects', async () => {
+        reset();
+        const before = structuredClone([...storage.get(slc_item_catalog)]);
+        async function assertForbidden(response) {
+          // AdminJS serializes its access denial as an error notice with HTTP 200.
+          assert.equal(response.status, 200);
+          const body = await response.json();
+          assert.equal(body.notice.type, 'error');
+          assert.equal(body.record.baseError.type, 'ForbiddenError');
+          assert.deepEqual(body.record.params, {});
+          assert.deepEqual(body.records, []);
+        }
+        for (const method of ['GET', 'POST']) {
+          const response = await fetch(`${base}/admin/api/resources/${resourceId}/records/42/delete`, { method });
+          await assertForbidden(response);
+          for (const count of [1, 3, 100]) {
+            const ids = Array.from({ length: count }, (_, i) => i + 1).join(',');
+            const response = await fetch(`${base}/admin/api/resources/${resourceId}/bulk/bulkDelete?recordIds=${ids}`, {
+              method,
+            });
+            await assertForbidden(response);
+          }
+        }
+        assert.deepEqual([...storage.get(slc_item_catalog)], before);
+        assert.deepEqual(removed, []);
+        assert.deepEqual(otherRemovals, []);
+      });
+
+      await t.test(
+        'Tools and Dataset still execute stock individual and bulk deletion on isolated fixtures',
+        async () => {
+          reset();
+          for (const model of [slc_tools_catalog, dataset_catalog]) {
+            // Use the configured resource IDs rather than relying on display labels.
+            const resource = admin.findResource(model === slc_tools_catalog ? 'slc_tools_catalog' : 'dataset_catalog');
+            const resourceId = resource.id();
+            for (const bulk of [false, true]) {
+              storage.get(model).set(1, { id: 1, title: 'Synthetic fixture', platform_name: 'Test tool' });
+              const request = {
+                params: { resourceId, recordId: '1', action: bulk ? 'bulkDelete' : 'delete' },
+                query: { recordIds: '1' },
+                method: 'get',
+              };
+              const run = (request) => (bulk ? api.bulkAction(request, {}) : api.recordAction(request, {}));
+              await run(request);
+              assert.equal(storage.get(model).has(1), true);
+              const response = await run({ ...request, method: 'post' });
+              assert.equal(response.notice.type, 'success');
+              assert.equal(storage.get(model).has(1), false);
+            }
+          }
+          assert.equal(otherRemovals.length, 4);
+          assert.deepEqual(removed, []);
+          assert.equal(storage.get(slc_item_catalog).size, 105);
         },
       );
 
