@@ -264,7 +264,7 @@ test(
           () => new URL(location.href).searchParams.get('query')?.trim().replace(/\s+/g, ' ') === 'binary trees',
         );
         await page.select('#itemsPerPage', '10');
-        await page.click('.pagination-btn');
+        await page.click('[data-page-action="next"]');
         assert.equal(await page.$eval('.pagination .active', (anchor) => anchor.textContent), '2');
         await page.click('[data-filter-toggle="features"]');
         await page.click('[data-filter-option="features"]');

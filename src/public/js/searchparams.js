@@ -1243,70 +1243,113 @@ document.addEventListener('DOMContentLoaded', function () {
     syncBulkControls();
   }
 
+  const pageNumbers = document.getElementById('catalogPageNumbers');
+  const pageInput = document.getElementById('catalogPageInput');
+  const pageForm = document.getElementById('catalogPageForm');
+  const pageError = document.getElementById('catalogPageError');
+  const pageActions = Object.fromEntries(
+    [...paginationContainer.querySelectorAll('[data-page-action]')].map((button) => [button.dataset.pageAction, button]),
+  );
+
+  function clearPageError() {
+    pageInput.removeAttribute('aria-invalid');
+    pageInput.classList.remove('is-invalid');
+    pageError.textContent = '';
+    pageError.hidden = true;
+  }
+  pageInput.addEventListener('input', clearPageError);
+
+  function changePage(page, source) {
+    const filtered = filterItems();
+    const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
+    if (!Number.isSafeInteger(page) || page < 1 || page > totalPages) return;
+    if (page === currentPage) {
+      pageInput.value = String(currentPage);
+      clearPageError();
+      return;
+    }
+
+    // Replacing variable-height rows can move the bottom controls, and a shorter
+    // document can clamp scrollY. Measure the controls, not the old scroll offset.
+    // Only explicit pagination preserves this viewport position; filters retain
+    // their existing behavior. No timers or unconditional scroll-to-top.
+    const previousTop = paginationContainer.getBoundingClientRect().top;
+    currentPage = page;
+    renderTable(filtered, currentPage);
+    renderPagination(filtered.length);
+    // First/Prev/Next/Last and the form survive rendering. Number buttons are
+    // rebuilt; focus the current page if the source disappeared or is disabled.
+    const focusTarget = source?.isConnected && !source.disabled
+      ? source
+      : pageNumbers.querySelector('[aria-current="page"]');
+    focusTarget?.focus({ preventScroll: true });
+    const movement = paginationContainer.getBoundingClientRect().top - previousTop;
+    window.scrollBy({ top: movement, left: 0, behavior: 'instant' });
+  }
+
+  paginationContainer.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-page-action], button[data-page-number]');
+    if (!button || button.disabled) return;
+    const totalPages = Math.ceil(filterItems().length / ITEMS_PER_PAGE);
+    const targets = { first: 1, previous: currentPage - 1, next: currentPage + 1, last: totalPages };
+    changePage(button.dataset.pageAction ? targets[button.dataset.pageAction] : Number(button.dataset.pageNumber), button);
+  });
+
+  pageForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const totalPages = Math.ceil(filterItems().length / ITEMS_PER_PAGE);
+    const value = pageInput.value.trim();
+    const page = Number(value);
+    if (!totalPages) return;
+    if (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(page) || page < 1 || page > totalPages) {
+      pageInput.setAttribute('aria-invalid', 'true');
+      pageInput.classList.add('is-invalid');
+      pageError.textContent = `Enter a whole page number from 1 to ${totalPages}.`;
+      pageError.hidden = false;
+      pageInput.focus({ preventScroll: true });
+      return;
+    }
+    changePage(page, document.activeElement);
+  });
+
   function renderPagination(totalItems) {
     updateURL(true);
-    paginationContainer.replaceChildren();
     const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
-    if (totalPages <= 1) return;
+    pageActions.first.disabled = pageActions.previous.disabled = currentPage <= 1 || !totalPages;
+    pageActions.last.disabled = pageActions.next.disabled = currentPage >= totalPages;
+    pageInput.disabled = document.getElementById('catalogPageGo').disabled = totalPages === 0;
+    pageInput.value = totalPages ? String(currentPage) : '';
+    document.getElementById('catalogPageTotal').textContent = `of ${totalPages}`;
+    clearPageError();
+    pageNumbers.replaceChildren();
 
-    const ul = document.createElement('ul');
-    ul.className = 'pagination-list';
-
-    if (currentPage > 1) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = '#';
-      a.innerText = '< Previous';
-      a.className = 'pagination-btn';
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        currentPage--;
-        const filtered = filterItems();
-        renderTable(filtered, currentPage);
-        renderPagination(filtered.length);
-      });
-      li.appendChild(a);
-      ul.appendChild(li);
-    }
-
-    let startPage = Math.max(1, currentPage - 2);
-    let endPage = Math.min(totalPages, currentPage + 2);
-
-    for (let i = startPage; i <= endPage; i++) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = '#';
-      a.innerText = i;
-      a.className = currentPage === i ? 'active' : '';
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        currentPage = i;
-        const filtered = filterItems();
-        renderTable(filtered, currentPage);
-        renderPagination(filtered.length);
-      });
-      li.appendChild(a);
-      ul.appendChild(li);
-    }
-
-    if (currentPage < totalPages) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = '#';
-      a.innerText = 'Next >';
-      a.className = 'pagination-btn';
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        currentPage++;
-        const filtered = filterItems();
-        renderTable(filtered, currentPage);
-        renderPagination(filtered.length);
-      });
-      li.appendChild(a);
-      ul.appendChild(li);
-    }
-
-    paginationContainer.appendChild(ul);
+    // Keep five nearby numbers, shifting the window at either boundary, plus
+    // the first/last anchors. Ellipses stand for omitted pages only.
+    const start = Math.max(1, Math.min(currentPage - 2, totalPages - 4));
+    const end = Math.min(totalPages, start + 4);
+    const pages = new Set(totalPages ? [1, totalPages] : []);
+    for (let page = start; page <= end; page++) pages.add(page);
+    let previous = 0;
+    [...pages].sort((a, b) => a - b).forEach((page) => {
+      if (previous && page - previous > 1) {
+        const gap = document.createElement('li');
+        gap.className = 'ellipsis';
+        gap.textContent = '…';
+        gap.setAttribute('aria-hidden', 'true');
+        pageNumbers.append(gap);
+      }
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `page-link${page === currentPage ? ' active' : ''}`;
+      button.dataset.pageNumber = page;
+      button.textContent = page;
+      button.setAttribute('aria-label', `Page ${page}`);
+      if (page === currentPage) button.setAttribute('aria-current', 'page');
+      item.append(button);
+      pageNumbers.append(item);
+      previous = page;
+    });
   }
 
   function updateURL(replace = false) {

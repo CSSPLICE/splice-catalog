@@ -581,9 +581,7 @@ test(
           assert.match(page.url(), /page=3/);
           assert.match(page.url(), /itemsPerPage=10/);
           const historyLength = await page.evaluate(() => history.length);
-          await page.evaluate(() =>
-            [...document.querySelectorAll('.pagination-list a')].find((link) => link.textContent === 'Next >').click(),
-          );
+          await page.click('[data-page-action="next"]');
           await page.waitForFunction(() => new URL(location.href).searchParams.get('page') === '4');
           assert.equal(
             await page.evaluate(() => history.length),
@@ -674,7 +672,7 @@ test(
         );
         await page.select('#itemsPerPage', '10');
         await page.evaluate(() =>
-          [...document.querySelectorAll('.pagination-list a')].find((link) => link.textContent === '2').click(),
+          [...document.querySelectorAll('.pagination-list button[data-page-number]')].find((link) => link.textContent === '2').click(),
         );
         await page.waitForFunction(() => new URL(location.href).searchParams.get('page') === '2');
         const state = await page.evaluate(() => location.pathname + location.search);
