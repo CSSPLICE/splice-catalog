@@ -9,7 +9,7 @@ import { parseSLCItemEditPayload, validateSLCItemEdit, SLC_ITEM_EDIT_FIELDS } fr
 import { catalogCollectionReturnPath, catalogReturnPath } from '../utils/catalogNavigation.js';
 import { catalogRenderHelpers } from '../utils/catalogRendering.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { In, type EntityManager } from 'typeorm';
+import { In, QueryFailedError, type EntityManager } from 'typeorm';
 import { ValidationResults } from '../db/entities/ValidationResults.js';
 import { SearchController } from './SearchController.js';
 import {
@@ -285,6 +285,19 @@ export class CatalogController {
         () =>
           AppDataSource.transaction(async (manager) => {
             const repo = manager.getRepository(slc_item_catalog);
+            // Lock the complete catalog before selected rows. SLC's primary key is
+            // persistentID, not numeric id: force its index so concurrent bulk
+            // requests acquire the same clustered-index scan order, without an
+            // id-index scan/filesort choosing a different acquisition order.
+            // Read only identities here; hydrate metadata only for confirmed IDs.
+            // This current locking read, never a snapshot COUNT, defines coverage.
+            const catalog = await repo
+              .createQueryBuilder('item')
+              .select(['item.persistentID', 'item.id'])
+              .useIndex('PRIMARY')
+              .orderBy('item.persistentID', 'ASC')
+              .setLock('pessimistic_write')
+              .getMany();
             const items = await repo.find({
               where: { id: In(ids) },
               order: { id: 'ASC' },
@@ -304,12 +317,14 @@ export class CatalogController {
             const blockers = await this.validationBlockers(manager, ids);
             if (blockers.length)
               throw new CatalogScopeError('Validation history now prevents deletion. Create a new preview.', 409);
-            if (!plan.requiresAcknowledgement && (await repo.count()) === items.length) {
+            if (!plan.requiresAcknowledgement && catalog.length === items.length) {
               throw new CatalogScopeError(
                 'The selection now covers the entire catalog. Create a new preview and type the acknowledgement.',
                 409,
               );
             }
+            if (plan.expiresAt <= Date.now())
+              throw new CatalogScopeError('Confirmation expired while waiting. Create a new preview.', 409);
             // Database cascades remain active. Suppress only entity listeners for this new bulk workflow;
             // its search cleanup must follow commit, never run from AfterRemove inside the transaction.
             await repo.remove(items, { listeners: false });
@@ -333,6 +348,16 @@ export class CatalogController {
         searchTaskUid: result.searchTaskUid,
       });
     } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(error.driverError.code)
+      ) {
+        // The transaction rolls back; the token stays consumed. Never replay a mutation.
+        return res.status(409).json({
+          success: false,
+          message: 'Deletion encountered a lock conflict. Create a new preview before retrying.',
+        });
+      }
       return res.status(error instanceof CatalogScopeError ? error.status : 500).json({
         success: false,
         message:

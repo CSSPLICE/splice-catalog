@@ -30,8 +30,10 @@ export function setup() {
     Resource,
   });
 
-  const customOptions: ResourceOptions = {
+  const catalogOptions: ResourceOptions = {
     actions: {
+      delete: { isAccessible: false, isVisible: false },
+      bulkDelete: { isAccessible: false, isVisible: false },
       list: {
         before: async (request) => {
           if (request.query && !request.query.perPage) {
@@ -43,15 +45,6 @@ export function setup() {
     },
   };
 
-  const slcOptions: ResourceOptions = {
-    ...customOptions,
-    actions: {
-      ...customOptions.actions,
-      delete: { isAccessible: false, isVisible: false },
-      bulkDelete: { isAccessible: false, isVisible: false },
-    },
-  };
-
   const componentLoader = new ComponentLoader();
 
   const itemsResource = new SlcItemAdminResource(slc_item_catalog);
@@ -60,15 +53,15 @@ export function setup() {
     resources: [
       {
         resource: itemsResource,
-        options: slcOptions,
+        options: catalogOptions,
       },
       {
         resource: slc_tools_catalog,
-        options: customOptions,
+        options: catalogOptions,
       },
       {
         resource: dataset_catalog,
-        options: customOptions,
+        options: catalogOptions,
       },
       { resource: OntologyClasses },
       { resource: OntologyRelations },

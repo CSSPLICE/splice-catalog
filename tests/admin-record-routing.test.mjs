@@ -6,6 +6,8 @@ import AdminJSExpress from '@adminjs/express';
 import { Resource } from '@adminjs/typeorm';
 import { matchRoutes } from 'react-router';
 import { AppDataSource } from '../src/db/data-source.ts';
+import { slc_tools_catalog } from '../src/db/entities/SLCToolsCatalog.ts';
+import { dataset_catalog } from '../src/db/entities/DatasetCatalog.ts';
 import { slc_item_catalog } from '../src/db/entities/SLCItemCatalog.ts';
 import { ItemClassification } from '../src/db/entities/ItemClassification.ts';
 import { OntologyClasses } from '../src/db/entities/OntologyClass.ts';
@@ -14,7 +16,7 @@ import { ItemClassificationAdminResource } from '../src/admin-panel/ItemClassifi
 import { meilisearchService } from '../src/services/MeilisearchService.ts';
 
 // Real metadata, adapters and AdminJS controllers; all persistence and search I/O is in memory.
-let items, classifications, removed, indexed, savedReferences, queries;
+let items, classifications, catalogRows, removed, indexed, savedReferences, queries;
 let itemResource, classificationResource, api, helpers, configuredAdmin, setup;
 const persistentID = (id) => `https://example.test/exercises/${id}/a%2Fb?x=1&y=two#fragment`;
 
@@ -84,6 +86,7 @@ before(async () => {
   };
   slc_item_catalog.count = async (options) => [...items.values()].filter((row) => matches(row, options.where)).length;
   slc_item_catalog.prototype.save = async function () {
+    this.id ??= Math.max(0, ...items.keys()) + 1;
     items.set(this.id, { ...this });
     await this.syncToMeilisearch();
     return this;
@@ -94,6 +97,28 @@ before(async () => {
     await this.removeFromMeilisearch();
     return this;
   };
+  for (const model of [slc_tools_catalog, dataset_catalog]) {
+    const rows = () => catalogRows.get(model);
+    const instance = (row) => (row ? Object.assign(new model(), row) : null);
+    model.findOneBy = async (where) => instance([...rows().values()].find((row) => matches(row, where)));
+    model.findBy = async (where) => [...rows().values()].filter((row) => matches(row, where)).map(instance);
+    model.find = async (options = {}) =>
+      [...rows().values()]
+        .filter((row) => matches(row, options.where))
+        .slice(options.skip || 0, (options.skip || 0) + (options.take ?? rows().size))
+        .map(instance);
+    model.count = async (options) => [...rows().values()].filter((row) => matches(row, options.where)).length;
+    model.prototype.save = async function () {
+      this.id ??= Math.max(0, ...rows().keys()) + 1;
+      rows().set(this.id, { ...this });
+      return this;
+    };
+    model.prototype.remove = async function () {
+      removed.push({ model: model.name, id: this.id });
+      rows().delete(this.id);
+      return this;
+    };
+  }
   ItemClassification.findOneBy = async (where) =>
     classificationInstance([...classifications.values()].find((row) => matches(row, where)));
   ItemClassification.findBy = async (where) =>
@@ -121,9 +146,11 @@ before(async () => {
   meilisearchService.indexCatalogItems = async (rows) => {
     indexed.push(...rows.map((row) => ({ ...row })));
   };
-  meilisearchService.deleteItem = async (id) => {
-    indexed.push({ deletedId: id });
-  };
+  for (const method of ['deleteItem', 'deleteDocument', 'deleteDocuments', 'deleteIndex']) {
+    meilisearchService[method] = async (...args) => {
+      indexed.push({ method, args });
+    };
+  }
 });
 
 beforeEach(() => {
@@ -135,6 +162,27 @@ beforeEach(() => {
         { id, persistentID: persistentID(id), title: `Exercise ${id}`, platform_name: id % 2 ? 'Alpha' : 'Beta' },
       ];
     }),
+  );
+  catalogRows = new Map(
+    [slc_tools_catalog, dataset_catalog].map((model) => [
+      model,
+      new Map(
+        Array.from({ length: 105 }, (_, index) => {
+          const id = index + 1;
+          return [
+            id,
+            {
+              id,
+              platform_name: id % 2 ? 'Alpha' : 'Beta',
+              title: id % 2 ? 'Alpha' : 'Beta',
+              catalog_type: 'SLCToolsCatalog',
+              url: 'https://example.test/tool',
+              lti_credentials: 'SYNTHETIC_ADMIN_METADATA',
+            },
+          ];
+        }),
+      ),
+    ]),
   );
   classifications = new Map([
     [1, { id: 1, item: { persistentID: persistentID(2) } }],
@@ -290,6 +338,119 @@ test('the SLC list retains default pagination, explicit page sizes and non-delet
     assert.equal(action.isVisible({}), true);
   }
 });
+
+test('SLC Create new remains functional through the stock action and indexing hook', async () => {
+  const response = await api.resourceAction(
+    resourceRequest(itemResource, 'new', {}, 'post', {
+      persistentID: persistentID(106),
+      title: 'New exercise',
+      catalog_type: 'SLCItemCatalog',
+      platform_name: 'Alpha',
+    }),
+    {},
+  );
+  assert.equal(response.notice.type, 'success');
+  assert.equal(response.record.id, 106);
+  assert.equal(items.get(106).persistentID, persistentID(106));
+  assert.equal(indexed[0].persistentID, persistentID(106));
+});
+
+for (const model of [slc_tools_catalog, dataset_catalog]) {
+  test(`${model.name}: adapter, routing, filtered pagination, Show, Edit, Create new and full metadata stay intact`, async () => {
+    const resource = configuredAdmin.findResource(model.name);
+    const field = model === slc_tools_catalog ? 'platform_name' : 'title';
+    assert.equal(resource.constructor, Resource, 'keep the existing TypeORM adapter');
+    assert.equal(resource.id(), model.name);
+    assert.equal(resource.idName(), 'id');
+    for (const name of ['list', 'show', 'edit', 'new']) {
+      const action = resource.decorate().actions[name];
+      assert.equal(action.action.handler, AdminJS.ACTIONS[name].handler);
+      assert.equal(action.isAccessible({}), true);
+      assert.equal(action.isVisible({}), true);
+    }
+    for (const [query, perPage, count, total] of [
+      [{}, 100, 100, 105],
+      [{ perPage: '25' }, 25, 25, 105],
+      [{ page: '2' }, 100, 5, 105],
+      [{ ['filters.' + field]: 'Alpha' }, 100, 53, 53],
+    ]) {
+      const response = await api.resourceAction(resourceRequest(resource, 'list', query), {});
+      assert.equal(response.meta.perPage, perPage);
+      assert.equal(response.meta.total, total);
+      assert.equal(response.records.length, count);
+      if (total === 53) assert.ok(response.records.every((record) => record.params[field] === 'Alpha'));
+    }
+    for (const action of ['show', 'edit']) {
+      assert.equal(
+        helpers.recordActionUrl({ resourceId: resource.id(), recordId: '42', actionName: action }),
+        `/admin/resources/${model.name}/records/42/${action}`,
+      );
+      const response = await api.recordAction(recordRequest(resource, 42, action), {});
+      assert.equal(response.record.id, 42);
+      assert.equal(response.record.params[field], 'Beta');
+      if (model === slc_tools_catalog) assert.equal(response.record.params.lti_credentials, 'SYNTHETIC_ADMIN_METADATA');
+    }
+    const payload = { [field]: 'Edited metadata' };
+    if (model === slc_tools_catalog) payload.lti_credentials = 'SYNTHETIC_UPDATED_ADMIN_METADATA';
+    const edited = await api.recordAction(recordRequest(resource, 42, 'edit', 'post', payload), {});
+    assert.equal(edited.notice.type, 'success');
+    assert.equal(catalogRows.get(model).get(42)[field], 'Edited metadata');
+    assert.equal(catalogRows.get(model).get(41)[field], 'Alpha');
+    if (model === slc_tools_catalog)
+      assert.equal(catalogRows.get(model).get(42).lti_credentials, payload.lti_credentials);
+    const created = await api.resourceAction(
+      resourceRequest(resource, 'new', {}, 'post', {
+        [field]: 'New fixture',
+        catalog_type: 'SLCToolsCatalog',
+        url: 'https://example.test/new-tool',
+      }),
+      {},
+    );
+    assert.equal(created.notice.type, 'success');
+    assert.equal(created.record.id, 106);
+    assert.equal(catalogRows.get(model).get(106)[field], 'New fixture');
+    assert.deepEqual(removed, []);
+    assert.equal(AppDataSource.isInitialized, false);
+  });
+
+  test(`${model.name}: individual and bulk GET/POST deletion are hidden, forbidden and side-effect free`, async () => {
+    const resource = configuredAdmin.findResource(model.name);
+    const before = structuredClone([...catalogRows.get(model)]);
+    const record = await resource.findOne('42');
+    assert.ok(!record.toJSON().recordActions.some((action) => action.name === 'delete'));
+    for (const name of ['delete', 'bulkDelete']) {
+      const action = resource.decorate().actions[name];
+      assert.equal(action.isAccessible({ record }), false);
+      assert.equal(action.isVisible({ record }), false);
+      assert.throws(() => action.canInvokeAction({ record }), ForbiddenError);
+    }
+    for (const method of ['get', 'post']) {
+      const individual = await api.recordAction(recordRequest(resource, 42, 'delete', method), {});
+      assert.equal(individual.notice.type, 'error');
+      assert.equal(individual.record.baseError.type, 'ForbiddenError');
+      assert.deepEqual(individual.record.params, {});
+      for (const count of [1, 3, 100]) {
+        const ids = Array.from({ length: count }, (_, index) => String(index + 1));
+        const records = await resource.findMany(ids);
+        assert.equal(records.length, count);
+        assert.ok(
+          records.every((record) => !record.toJSON().bulkActions.some((action) => action.name === 'bulkDelete')),
+        );
+        const response = await api.bulkAction(
+          resourceRequest(resource, 'bulkDelete', { recordIds: ids.join(',') }, method),
+          {},
+        );
+        assert.equal(response.notice.type, 'error');
+        assert.equal(response.record.baseError.type, 'ForbiddenError');
+        assert.deepEqual(response.records, []);
+      }
+    }
+    assert.deepEqual([...catalogRows.get(model)], before);
+    assert.deepEqual(removed, []);
+    assert.deepEqual(indexed, []);
+    assert.equal(AppDataSource.isInitialized, false);
+  });
+}
 
 test('numeric lookup rejects URL IDs and malformed values without querying MySQL', async () => {
   for (const id of [persistentID(42), '42junk', '-1', '0', '1.5', '9007199254740992']) {

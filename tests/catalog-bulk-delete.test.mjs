@@ -80,7 +80,39 @@ async function withLock(callback) {
 function repository(storage, locked = false) {
   return {
     async count() {
+      assert.ok(!locked, 'execution coverage must come from the locked catalog, never a snapshot count');
       return storage.size;
+    },
+    createQueryBuilder(alias) {
+      assert.equal(alias, 'item');
+      assert.equal(locked, true);
+      assert.equal(transactionMode, 'delete');
+      const builder = {
+        select(columns) {
+          assert.deepEqual(columns, ['item.persistentID', 'item.id']);
+          return this;
+        },
+        useIndex(index) {
+          assert.equal(index, 'PRIMARY');
+          return this;
+        },
+        orderBy(column, direction) {
+          assert.equal(column, 'item.persistentID');
+          assert.equal(direction, 'ASC');
+          return this;
+        },
+        setLock(mode) {
+          assert.equal(mode, 'pessimistic_write');
+          return this;
+        },
+        async getMany() {
+          events.push('db:catalog-lock');
+          return [...storage.values()]
+            .sort((a, b) => a.persistentID.localeCompare(b.persistentID))
+            .map(({ id, persistentID }) => ({ id, persistentID }));
+        },
+      };
+      return builder;
     },
     async find(options) {
       reads++;
@@ -94,6 +126,7 @@ function repository(storage, locked = false) {
         rows = rows.filter((row) => ids.includes(row.id));
       }
       if (locked) {
+        if (transactionMode === 'delete') assert.ok(events.includes('db:catalog-lock'));
         assert.deepEqual(options.lock, { mode: 'pessimistic_write' });
         events.push(`db:lock:${transactionMode}`);
       } else assert.equal(options?.lock, undefined);
