@@ -383,6 +383,31 @@ test(
         },
       );
 
+      await t.test(
+        'shared dropdown keeps destinations and Bootstrap behavior for public and admin layouts',
+        async () => {
+          for (const admin of [false, true]) {
+            await open({ width: 390, mobile: true, admin });
+            await page.tap('#catalogDropdown');
+            await page.waitForSelector('[aria-labelledby="catalogDropdown"].show');
+            assert.equal(await page.$eval('#catalogDropdown', (node) => node.getAttribute('aria-expanded')), 'true');
+            assert.deepEqual(
+              await page.$$eval('[aria-labelledby="catalogDropdown"] a', (nodes) =>
+                nodes.map((node) => [node.textContent, node.getAttribute('href')]),
+              ),
+              [
+                ['Content Catalog', '/catalog/'],
+                ['Tools Catalog', '/toolcatalog/'],
+                ['Dataset Catalog', '/datasetcatalog/'],
+                ['Search Explanation', '/ontology/tiles/'],
+              ],
+            );
+            assert.equal(Boolean(await page.$('a[href="/admin/usage-statistics"]')), admin);
+            await page.keyboard.press('Escape');
+            assert.equal(await page.$eval('#catalogDropdown', (node) => node.getAttribute('aria-expanded')), 'false');
+          }
+        },
+      );
       assert.deepEqual(errors, []);
     } finally {
       if (browser) await browser.close();

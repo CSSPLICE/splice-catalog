@@ -27,3 +27,4 @@ COPY package.json yarn.lock process.yml ./
 RUN yarn install --production
 USER deploy
 COPY --chown=deploy:deploy --from=builder /app/dist ./dist
+COPY --chown=deploy:deploy --from=builder /app/src/db/seed_data ./dist/db/seed_data
