@@ -1,6 +1,10 @@
 (() => {
   const form = document.getElementById('catalogEditForm');
   if (!form) return;
+  const toolsEditor = form.dataset.catalog === 'tools';
+  const datasetEditor = form.dataset.catalog === 'datasets';
+  const localOnlyEditor = toolsEditor || datasetEditor;
+  const requiresSearchSync = !localOnlyEditor;
   const fields = document.getElementById('catalogEditFields');
   const save = document.getElementById('catalogEditSave');
   const retry = document.getElementById('catalogEditRetry');
@@ -9,9 +13,16 @@
   const returnLink = document.getElementById('catalogEditReturn');
   const lists = [...form.querySelectorAll('[data-list-field]')];
   const scalars = [...fields.querySelectorAll('[name]')];
-  const recordID = new URL(form.action).pathname.match(/^\/catalog\/item\/(\d+)\/update$/)?.[1];
+  const recordID = new URL(form.action).pathname.match(
+    datasetEditor
+      ? /^\/datasetcatalog\/item\/(\d+)\/update$/
+      : toolsEditor
+        ? /^\/toolcatalog\/item\/(\d+)\/update$/
+        : /^\/catalog\/item\/(\d+)\/update$/,
+  )?.[1];
   let busy = false;
   let deleted = false;
+  let requiresReload = false;
   let pendingSync = false;
   let skipUnload = false;
   let returnTimer;
@@ -20,9 +31,18 @@
   const destination = new URL(cancel.href);
   const returnTo =
     destination.origin === location.origin &&
-    /^\/(?:catalog\/?|search\/?|catalog\/item\/\d+\/?)$/.test(destination.pathname)
+    (datasetEditor
+      ? /^\/datasetcatalog(?:\/item\/[1-9]\d*)?\/?$/
+      : toolsEditor
+        ? /^\/toolcatalog(?:\/item\/[1-9]\d*)?\/?$/
+        : /^\/(?:catalog\/?|search\/?|catalog\/item\/\d+\/?)$/
+    ).test(destination.pathname)
       ? destination.pathname + destination.search + destination.hash
-      : '/catalog';
+      : datasetEditor
+        ? '/datasetcatalog'
+        : toolsEditor
+          ? '/toolcatalog'
+          : '/catalog';
   cancel.href = returnLink.href = returnTo;
 
   function values() {
@@ -65,9 +85,9 @@
   }
   function setBusy(value, syncing = false) {
     busy = value;
-    fields.disabled = value || deleted;
-    save.disabled = value || deleted;
-    retry.disabled = value || deleted;
+    fields.disabled = value || deleted || requiresReload;
+    save.disabled = value || deleted || requiresReload;
+    if (retry) retry.disabled = value || deleted;
     save.textContent = value ? (syncing ? 'Synchronizing…' : 'Saving…') : 'Save Changes';
     form.setAttribute('aria-busy', String(value));
   }
@@ -128,21 +148,23 @@
         const list = lists.find((entry) => entry.dataset.listField === name);
         list.querySelector('[data-tags]').replaceChildren(...value.map((entry) => tagNode(entry.trim())));
       } else {
-        scalars.find((input) => input.name === name).value = value.trim();
+        scalars.find((input) => input.name === name).value = datasetEditor ? value : value.trim();
       }
     });
     savedValues = values();
   }
   function confirmedSuccess() {
     pendingSync = false;
-    retry.hidden = true;
+    if (retry) retry.hidden = true;
     returnLink.hidden = false;
     status(
       'success',
       'Changes saved',
       dirty()
         ? 'Search synchronization is confirmed. Your additional edits have not been saved.'
-        : 'The database and search index are updated. Returning to your previous page…',
+        : localOnlyEditor
+          ? 'Changes saved. Returning to your previous page…'
+          : 'The database and search index are updated. Returning to your previous page…',
     );
     if (!dirty()) {
       returnTimer = setTimeout(() => {
@@ -152,7 +174,7 @@
   }
 
   async function submit(syncOnly = false) {
-    if (busy || deleted) return;
+    if (busy || deleted || requiresReload) return;
     clearTimeout(returnTimer);
     clearErrors();
     if (!syncOnly) {
@@ -178,20 +200,30 @@
       if (response.status === 409 && result?.saved && result.deleted) {
         deleted = true;
         pendingSync = false;
-        retry.hidden = true;
+        if (retry) retry.hidden = true;
         returnLink.hidden = false;
         status(
           'warning',
           'This record was deleted',
           'Another request deleted this record after the update. It has not been recreated. Return to the catalog.',
         );
-      } else if (response.ok && result?.success === true && result.saved === true && result.searchSynced === true) {
+      } else if (
+        response.ok &&
+        result?.success === true &&
+        result.saved === true &&
+        (!requiresSearchSync || result.searchSynced === true)
+      ) {
         if (!syncOnly) markSaved(payload);
         confirmedSuccess();
-      } else if (response.status === 502 && result?.saved === true && result.searchSynced === false) {
+      } else if (
+        requiresSearchSync &&
+        response.status === 502 &&
+        result?.saved === true &&
+        result.searchSynced === false
+      ) {
         if (!syncOnly) markSaved(payload);
         pendingSync = true;
-        retry.hidden = false;
+        if (retry) retry.hidden = false;
         returnLink.hidden = false;
         status(
           'warning',
@@ -199,27 +231,44 @@
           'Your database changes were saved successfully. Search results may not reflect them yet. Retry Search Sync to synchronize the current saved record.',
         );
       } else {
+        if (localOnlyEditor && ![400, 401, 403, 422].includes(response.status)) {
+          deleted = response.status === 404;
+          requiresReload = true;
+          returnLink.hidden = false;
+        }
         const message =
           response.status === 401
             ? 'Sign in as an administrator before saving.'
             : response.status === 403
               ? 'Saving was not authorized. Reload the editor and sign in as an administrator.'
               : result?.message || 'Unable to confirm this update. Your entered values have been kept.';
-        status('danger', syncOnly ? 'Search synchronization not confirmed' : 'Changes were not saved', message);
+        status(
+          'danger',
+          localOnlyEditor && requiresReload
+            ? 'Update could not be confirmed'
+            : syncOnly
+              ? 'Search synchronization not confirmed'
+              : 'Changes were not saved',
+          message,
+        );
         // Read only known fields, never use an untrusted error key as a selector.
         [...scalars.map((input) => input.name), ...lists.map((list) => list.dataset.listField)].forEach((name) => {
           const errors = result?.errors?.[name];
           if (Array.isArray(errors)) fieldError(name, errors.filter((error) => typeof error === 'string').join(' '));
         });
-        retry.hidden = !pendingSync;
+        if (retry) retry.hidden = !pendingSync;
       }
     } catch {
+      if (localOnlyEditor) {
+        requiresReload = true;
+        returnLink.hidden = false;
+      }
       status(
         'danger',
         syncOnly ? 'Search synchronization not confirmed' : 'Update could not be confirmed',
         'Check your connection. Your entered values have been kept. Refresh the record before retrying if the save outcome is uncertain.',
       );
-      retry.hidden = !pendingSync;
+      if (retry) retry.hidden = !pendingSync;
     } finally {
       setBusy(false);
       (fields.querySelector('.is-invalid') || feedback).focus();
@@ -229,7 +278,7 @@
     event.preventDefault();
     submit();
   });
-  retry.addEventListener('click', () => submit(true));
+  retry?.addEventListener('click', () => submit(true));
   fields.addEventListener('input', () => clearTimeout(returnTimer));
 
   function confirmLeaving() {

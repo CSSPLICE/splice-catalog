@@ -6,6 +6,9 @@
     <% if (!actions) { %>
     <li><a class="dropdown-item catalog-row-edit" href="/catalog/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(typeof catalogReturnTo === 'string' ? catalogReturnTo : '/catalog') %>">Edit</a></li>
     <% } %>
+    <% if (actions && ['/toolcatalog', '/datasetcatalog'].includes(actions.basePath)) { %>
+    <li><a class="dropdown-item catalog-row-edit" href="<%= actions.basePath %>/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(actions.basePath) %>">Edit</a></li>
+    <% } %>
     <li><button type="button" class="dropdown-item catalog-row-delete" data-item-id="<%= item.id %>" data-item-title="<%= item.title %>" data-item-platform="<%= item.platform_name || '' %>"<% if (actions && typeof actions.recordName === 'string') { %> data-item-name="<%= actions.recordName %>"<% } %>>Delete</button></li>
   </ul>
 </div>

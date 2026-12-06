@@ -326,7 +326,7 @@ test(
         await page.setExtraHTTPHeaders({ 'x-fixture-role': role });
         await page.setViewport({ width, height: 1000 });
         await page.goto(base + path, { waitUntil: 'networkidle0' });
-        await page.waitForFunction(() => !document.getElementById('recordCount').textContent.includes('0-0'));
+        await page.waitForSelector('.pagination[aria-busy="false"]');
       }
       const count = () => page.$eval('#catalogBulkDelete', (node) => Number(node.textContent.match(/\((\d+)\)/)[1]));
       async function openDrawer() {
@@ -712,7 +712,9 @@ test(
         async () => {
           await page.click('.catalog-select-record');
           await page.evaluate(() =>
-            [...document.querySelectorAll('.pagination-list a')].find((node) => node.textContent === '2').click(),
+            [...document.querySelectorAll('.pagination-list button[data-page-number]')]
+              .find((node) => node.textContent === '2')
+              .click(),
           );
           await page.click('.catalog-select-record');
           assert.equal(await count(), 2);
@@ -964,7 +966,7 @@ test(
           await feedback('Records deleted successfully');
           assert.equal(executions.length, 1);
           assert.equal(rows.size, 50);
-          assert.match(await page.$eval('#recordCount', (node) => node.textContent), /26-50 of 50/);
+          assert.match(await page.$eval('#recordCount', (node) => node.textContent), /26–50 of 50/);
           assert.match(await page.$eval('#catalogDeleteFeedbackMessage', (node) => node.textContent), /12 records/);
           assert.equal(await count(), 0);
           assert.equal(individualRequests.length, 0);
@@ -1024,7 +1026,7 @@ test(
         assert.deepEqual(Object.keys(executions[0]), ['confirmationToken']);
         assert.equal(await page.$eval('[data-filter-option="tools"][value="CodeCheck"]', (node) => node.checked), true);
         assert.equal(await page.$('[data-filter-option="natural_language"][value="Spanish"]'), null);
-        assert.equal(await page.$eval('#recordCount', (node) => node.textContent), 'Showing 0 results');
+        assert.equal(await page.$eval('#recordCount', (node) => node.textContent), 'Showing 0–0 of 0 results');
         await filter('tools', 'CodeCheck');
         assert.match(await page.$eval('#recordCount', (node) => node.textContent), /of 42/);
       });

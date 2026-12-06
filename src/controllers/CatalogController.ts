@@ -6,7 +6,7 @@ import { ResponseUtil } from '../utils/Response.js';
 import { CreateSLCItemDTO } from '../dtos/SLCItemDTO.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { parseSLCItemEditPayload, validateSLCItemEdit, SLC_ITEM_EDIT_FIELDS } from '../dtos/SLCItemEditDTO.js';
-import { catalogReturnPath } from '../utils/catalogNavigation.js';
+import { catalogCollectionReturnPath, catalogReturnPath } from '../utils/catalogNavigation.js';
 import { catalogRenderHelpers } from '../utils/catalogRendering.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { In, type EntityManager } from 'typeorm';
@@ -637,6 +637,7 @@ export class CatalogController {
       return res.render('pages/item', {
         ...catalogRenderHelpers,
         returnTo: catalogReturnPath(req.originalUrl || `/catalog/item/${idNumber}`),
+        catalogBackURL: catalogCollectionReturnPath(req.query?.returnTo),
         item,
         title: 'Item View',
       });

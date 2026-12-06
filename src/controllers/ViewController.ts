@@ -1,3 +1,4 @@
+import { catalogCollectionReturnPath, catalogReturnPath } from '../utils/catalogNavigation.js';
 import { Request, Response } from 'express';
 import { AppDataSource } from '../db/data-source.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
@@ -13,6 +14,7 @@ import { reviewController } from './ReviewController.js';
 import { ValidationManager } from '../services/ValidationManager.js';
 import { ValidationResults } from '../db/entities/ValidationResults.js';
 import { catalogRenderHelpers } from '../utils/catalogRendering.js';
+import { publicToolMetadata } from '../dtos/ToolsCatalogEditDTO.js';
 
 const validationResultsRepository = AppDataSource.getRepository(ValidationResults);
 const catalogRepository = AppDataSource.getRepository(slc_item_catalog);
@@ -61,10 +63,10 @@ export class ViewController {
   async toolView(req: Request, res: Response) {
     if (res.locals.isAdmin) res.set('Cache-Control', 'no-store');
     // Fetch SLC tools catalog data
-    const toolsCatalog_data = await AppDataSource.getRepository(slc_tools_catalog).find();
+    const toolsCatalog_data = await AppDataSource.getRepository(slc_tools_catalog).find({ order: { id: 'ASC' } });
     res.render('pages/toolcatalog', {
       ...catalogRenderHelpers,
-      toolsCatalog: toolsCatalog_data,
+      toolsCatalog: toolsCatalog_data.map(publicToolMetadata),
       title: 'Tools Catalog',
     });
   }
@@ -84,7 +86,10 @@ export class ViewController {
       if (!tool) return res.status(404).send('Tool not found');
 
       return res.render('pages/tool-item', {
-        tool,
+        ...catalogRenderHelpers,
+        tool: publicToolMetadata(tool),
+        catalogBackURL: catalogCollectionReturnPath(req.query?.returnTo, 'tools'),
+        editorReturnTo: catalogReturnPath(req.originalUrl, 'tools'),
         title: tool.platform_name,
       });
     } catch (error) {
@@ -96,7 +101,7 @@ export class ViewController {
   async datasetCatalogView(req: Request, res: Response) {
     if (res.locals.isAdmin) res.set('Cache-Control', 'no-store');
     try {
-      const datasetCatalog_data = await AppDataSource.getRepository(dataset_catalog).find();
+      const datasetCatalog_data = await AppDataSource.getRepository(dataset_catalog).find({ order: { id: 'ASC' } });
       res.render('pages/datasetcatalog', {
         ...catalogRenderHelpers,
         datasets: datasetCatalog_data,
@@ -109,6 +114,7 @@ export class ViewController {
   }
 
   async datasetItemView(req: Request, res: Response) {
+    if (res.locals.isAdmin) res.set('Cache-Control', 'no-store');
     if (!/^\d+$/.test(req.params.id)) {
       return res.status(400).send('Invalid dataset ID');
     }
@@ -127,6 +133,8 @@ export class ViewController {
       return res.render('pages/dataset-item', {
         dataset,
         datasetTitle,
+        catalogBackURL: catalogCollectionReturnPath(req.query?.returnTo, 'datasets'),
+        editorReturnTo: catalogReturnPath(req.originalUrl, 'datasets'),
         title: datasetTitle,
       });
     } catch (error) {

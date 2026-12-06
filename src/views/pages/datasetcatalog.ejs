@@ -55,13 +55,15 @@
         <% if (user && isAdmin) { %>
           <%- include('../partials/catalog-admin-toolbar') %>
         <% } %>
+        <%- include('../partials/catalog-results-settings') %>
         <div class="catalog-table-scroll" role="region" aria-label="Dataset Catalog records, scroll horizontally on small screens" tabindex="0">
-        <table class="table table-striped dataset-table">
+        <table data-catalog-paginated="datasets" class="table table-striped dataset-table">
             <thead>
                 <tr>
-                    <% if (user && isAdmin) { %><th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select all displayed records for deletion" disabled></th><% } %>
+                    <% if (user && isAdmin) { %><th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select current page for deletion" disabled></th><% } %>
+                    <th scope="col" class="catalog-row-number">#</th>
                     <th>Title</th>
-                    <th>Platform/Publisher</th>
+                    <th>Platform/<wbr>Publisher</th>
                     <th class="dataset-description">Description</th>
                     <th class="dataset-resource">URL</th>
                     <th class="dataset-year">Year</th>
@@ -70,10 +72,11 @@
                 </tr>
             </thead>
             <tbody>
-                <% datasets.forEach(function(dataset) { %>
+                <% datasets.forEach(function(dataset, index) { %>
                 <% const datasetDisplayTitle = (dataset.title && dataset.title.trim()) || dataset.dataset_name || 'Dataset'; %>
-                <tr>
+                <tr data-catalog-record-id="<%= dataset.id %>">
                     <% if (user && isAdmin) { %><td class="catalog-selection-cell"><input type="checkbox" class="form-check-input catalog-select-record" data-record-id="<%= dataset.id %>" aria-label="Select <%= datasetDisplayTitle %> for deletion" disabled></td><% } %>
+                    <td class="catalog-row-number" data-catalog-row-number><%= index + 1 %></td>
                     <td><a href="/datasetcatalog/item/<%= dataset.id %>" data-usage-entry-click data-catalog-type="DATASET" data-item-identifier="<%= dataset.id %>"><%= datasetDisplayTitle %></a></td>
                     <td><%= dataset.publisher %></td>
                     <td class="dataset-description"><span class="short-description" data-description="<%= dataset.description || '' %>" style="cursor: pointer;">
@@ -88,6 +91,7 @@
             </tbody>
         </table>
         </div>
+        <%- include('../partials/catalog-pagination', { paginationLabel: 'Dataset catalog' }) %>
         <% if (user && isAdmin) { %><%- include('../partials/catalog-admin-config', { catalogAdminConfig }) %><% } %>
     </div>
     <div class="container">
@@ -99,6 +103,7 @@ Sujeeth Goud Ramagoni, Aamod Sane, Keith Tran, Shubbhi Taneja, and Zihan Wu. "Wh
 Education." In Proceedings of the ACM Conference on Global Computing Education Vol 2, pp. 209-210. 2023.</p>
     </div>
 
+    <script src="/js/catalog-pagination.js" defer></script>
     <% if (user && isAdmin) { %>
       <%- include('../partials/catalog-delete-dialog', { catalogAdminConfig: {}, deletionAcknowledgement: 'DELETE DATASET CATALOG', deletionWarning: 'This permanently deletes the confirmed records from the catalog. This action cannot be undone.' }) %>
       <script src="/js/catalog-admin.js" defer></script>

@@ -284,7 +284,7 @@ test(
           () => new URL(location.href).searchParams.get('query')?.trim().replace(/\s+/g, ' ') === 'binary trees',
         );
         await page.select('#itemsPerPage', '10');
-        await page.click('.pagination-btn');
+        await page.click('[data-page-action="next"]');
         assert.equal(await page.$eval('.pagination .active', (anchor) => anchor.textContent), '2');
         await page.click('#catalogFiltersToggle');
         await page.waitForFunction(() => document.activeElement.id === 'catalogFilterDrawer');
@@ -353,7 +353,8 @@ test(
         failAnalytics = true;
         await open('/catalog');
         await Promise.all([page.waitForNavigation(), page.locator('a[data-usage-entry-click]').click()]);
-        assert.ok(page.url().endsWith('/catalog/item/7'));
+        assert.equal(new URL(page.url()).pathname, '/catalog/item/7');
+        assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/catalog');
         const popup = new Promise((resolvePopup) => page.once('popup', resolvePopup));
         await page.click('a[data-usage-external-click]');
         const resource = await popup;
@@ -369,7 +370,8 @@ test(
             };
           }, synchronous);
           await Promise.all([page.waitForNavigation(), page.locator('a[data-usage-entry-click]').click()]);
-          assert.ok(page.url().endsWith('/catalog/item/7'));
+          assert.equal(new URL(page.url()).pathname, '/catalog/item/7');
+          assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/catalog');
         }
         assert.deepEqual(errors, []);
       });

@@ -1,4 +1,4 @@
-/* Shared administration for the all-record Tools and Dataset tables. No SLC search state. */
+/* Shared administration for the paginated Tools and Dataset tables. No SLC search state. */
 document.addEventListener('DOMContentLoaded', () => {
   const configElement = document.getElementById('catalogAdminConfig');
   if (!configElement || !window.bootstrap) return;
@@ -22,7 +22,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const numericId = (value) =>
     /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
-  const checkboxes = () => [...document.querySelectorAll('.catalog-select-record')];
+  const pagination = window.catalogTablePagination;
+  const allRows = () => pagination.allRows();
+  const checkboxes = () =>
+    pagination.visibleRows().flatMap((row) => [...row.querySelectorAll('.catalog-select-record')]);
   const sameIds = (left, right) =>
     Array.isArray(left) &&
     left.length === right.length &&
@@ -40,8 +43,16 @@ document.addEventListener('DOMContentLoaded', () => {
   function sync() {
     const rows = checkboxes();
     const all = byId('catalogSelectPage');
-    all.checked = rows.length > 0 && selected.size === rows.length;
-    all.indeterminate = selected.size > 0 && selected.size < rows.length;
+    const pageSelected = rows.filter((input) => selected.has(numericId(input.dataset.recordId))).length;
+    all.checked = rows.length > 0 && pageSelected === rows.length;
+    all.indeterminate = pageSelected > 0 && pageSelected < rows.length;
+    const matching = byId('catalogSelectMatching');
+    const total = allRows().length;
+    matching.checked = total > 0 && selected.size === total;
+    matching.indeterminate = selected.size > 0 && selected.size < total;
+    matching.disabled = frozen() || !total;
+    byId('catalogMatchingCount').textContent = total;
+    pagination.setBlocked(frozen());
     all.disabled = frozen() || !rows.length;
     rows.forEach((input) => {
       input.checked = selected.has(numericId(input.dataset.recordId));
@@ -126,7 +137,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const nextConfig = documentState.getElementById('catalogAdminConfig');
       if (!table || !nextConfig || JSON.parse(nextConfig.textContent).catalog !== config.catalog)
         throw new Error('Catalog unavailable');
-      document.querySelector('.catalog-table-scroll table').replaceWith(document.importNode(table, true));
+      pagination.replaceTable(document.importNode(table, true));
       requiresRefresh = false;
       byId('catalogBulkRefreshSection').hidden = true;
     } catch {
@@ -216,10 +227,12 @@ document.addEventListener('DOMContentLoaded', () => {
         `${data.count} record${data.count === 1 ? '' : 's'} selected for deletion from ${data.catalog}.`;
       const name = window.catalogDeletePresentation.renderRecords(
         data.ids,
-        [...document.querySelectorAll('.catalog-row-delete')].map((button) => ({
-          id: button.dataset.itemId,
-          title: button.dataset.itemName ?? button.dataset.itemTitle,
-        })),
+        allRows()
+          .flatMap((row) => [...row.querySelectorAll('.catalog-row-delete')])
+          .map((button) => ({
+            id: button.dataset.itemId,
+            title: button.dataset.itemName ?? button.dataset.itemTitle,
+          })),
       );
       if (name) byId('catalogDeleteTitle').textContent = name;
       byId('catalogDeleteButtonLabel').textContent = window.catalogDeletePresentation.deleteLabel(data.count);
@@ -247,7 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('change', (event) => {
     const input = event.target;
-    if (!input.matches('.catalog-select-record, #catalogSelectPage')) return;
+    if (!input.matches('.catalog-select-record, #catalogSelectPage, #catalogSelectMatching')) return;
     if (submitting || refreshing || requiresRefresh) {
       sync();
       return;
@@ -255,13 +268,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // Native controls are disabled during confirmation. Also invalidate a
     // programmatically changed selection so a delayed preview cannot be reused.
     invalidate();
-    if (input.id === 'catalogSelectPage') {
-      selected.clear();
-      if (input.checked)
-        checkboxes().forEach((row) => {
-          const id = numericId(row.dataset.recordId);
-          if (id !== null) selected.add(id);
-        });
+    if (input.id === 'catalogSelectPage' || input.id === 'catalogSelectMatching') {
+      const inputs =
+        input.id === 'catalogSelectPage'
+          ? checkboxes()
+          : allRows().flatMap((row) => [...row.querySelectorAll('.catalog-select-record')]);
+      inputs.forEach((row) => {
+        const id = numericId(row.dataset.recordId);
+        if (id !== null) input.checked ? selected.add(id) : selected.delete(id);
+      });
     } else {
       const id = numericId(input.dataset.recordId);
       if (id !== null) input.checked ? selected.add(id) : selected.delete(id);
@@ -349,5 +364,6 @@ document.addEventListener('DOMContentLoaded', () => {
       await refresh();
     }
   });
+  document.addEventListener('catalog:page-rendered', sync);
   sync();
 });

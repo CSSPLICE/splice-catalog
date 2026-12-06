@@ -1,5 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
+  <% const toolsEditor = typeof editorCatalog !== 'undefined' && editorCatalog === 'tools';
+     const datasetEditor = typeof editorCatalog !== 'undefined' && editorCatalog === 'datasets';
+     const contentEditor = !toolsEditor && !datasetEditor;
+     const editorTitle = toolsEditor ? 'Edit Tool' : datasetEditor ? 'Edit Dataset' : 'Edit Catalog Item';
+     const basePath = toolsEditor ? '/toolcatalog' : datasetEditor ? '/datasetcatalog' : '/catalog'; %>
   <%- include('../partials/head') %>
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/catalog-edit.css">
@@ -9,25 +14,48 @@
       <main class="search-content">
         <nav aria-label="Breadcrumb">
           <ol class="breadcrumb small mb-3">
-            <li class="breadcrumb-item"><a href="/catalog">Catalogs</a></li>
-            <li class="breadcrumb-item"><a href="<%= catalogURL %>">SLC Item Catalog</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Edit Item</li>
+            <li class="breadcrumb-item"><a href="<%= basePath %>">Catalogs</a></li>
+            <li class="breadcrumb-item"><a href="<%= catalogURL %>"><%= toolsEditor ? 'Tools Catalog' : datasetEditor ? 'Dataset Catalog' : 'SLC Item Catalog' %></a></li>
+            <li class="breadcrumb-item active" aria-current="page"><%= contentEditor ? 'Edit Item' : editorTitle %></li>
           </ol>
         </nav>
-        <h1 class="header">Edit Catalog Item</h1>
-        <p class="mb-4">Update the information for <span id="catalogEditRecordTitle"><%= metadata.title || 'this catalog item' %></span>.</p>
+        <h1 class="header"><%= editorTitle %></h1>
+        <p class="mb-4">Update the information for <span id="catalogEditRecordTitle"><%= (datasetEditor ? datasetFields.find(field => field.name === 'title').value : toolsEditor ? metadata.platform_name : metadata.title) || (toolsEditor ? 'this tool' : datasetEditor ? 'this dataset' : 'this catalog item') %></span>.</p>
         <div id="catalogEditFeedback" class="alert" role="status" aria-live="polite" tabindex="-1" hidden>
           <strong id="catalogEditFeedbackHeading" class="d-block"></strong>
           <p id="catalogEditFeedbackMessage" class="mb-0"></p>
-          <button id="catalogEditRetry" class="btn btn-outline-secondary btn-sm mt-2" type="button" hidden>Retry Search Sync</button>
+          <% if (contentEditor) { %><button id="catalogEditRetry" class="btn btn-outline-secondary btn-sm mt-2" type="button" hidden>Retry Search Sync</button><% } %>
           <a id="catalogEditReturn" class="btn btn-outline-secondary btn-sm mt-2" href="<%= returnTo %>" hidden>Return to catalog</a>
         </div>
         <noscript><p class="alert alert-warning">JavaScript is required to save changes in this editor.</p></noscript>
-        <form id="catalogEditForm" method="post" action="<%= updateURL %>" novalidate>
+        <form id="catalogEditForm" data-catalog="<%= toolsEditor ? 'tools' : datasetEditor ? 'datasets' : 'content' %>" method="post" action="<%= updateURL %>" novalidate>
           <p class="small text-muted">Fields marked <span aria-hidden="true">*</span> need a value when edited. Unchanged incomplete fields can be left as they are.</p>
           <fieldset id="catalogEditFields">
-            <legend class="visually-hidden">Catalog item metadata</legend>
-            <% const scalarFields = [
+            <legend class="visually-hidden"><%= toolsEditor ? 'Tool metadata' : datasetEditor ? 'Dataset metadata' : 'Catalog item metadata' %></legend>
+            <% if (datasetEditor) { %>
+              <div class="row gx-4">
+                <% datasetFields.forEach(field => { %>
+                  <div class="<%= field.multiline ? 'col-12' : 'col-lg-6' %> mb-3">
+                    <div class="catalog-edit-field">
+                      <label for="edit-<%= field.name %>" class="form-label"><%= field.label %><% if (field.required) { %>&nbsp;<span class="text-danger" aria-hidden="true">*</span><% } %></label>
+                      <div class="catalog-edit-control">
+                        <% if (field.multiline) { %>
+                          <textarea class="form-control" id="edit-<%= field.name %>" <% if (!field.locked) { %>name="<%= field.name %>"<% } %> rows="3" <%- field.locked ? 'disabled' : '' %> aria-describedby="help-<%= field.name %> error-<%= field.name %>"><%= field.value %></textarea>
+                        <% } else { %>
+                          <input class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" type="<%= field.kind === 'url' ? 'url' : 'text' %>" <% if (field.kind === 'year' || field.kind === 'integer') { %>inputmode="numeric"<% } %> <% if (field.maxLength) { %>maxlength="<%= field.maxLength %>"<% } %> value="<%= field.value %>" aria-required="<%= !!field.required %>" aria-describedby="help-<%= field.name %> error-<%= field.name %>">
+                        <% } %>
+                        <div id="help-<%= field.name %>" class="form-text"><%= field.help %></div>
+                        <div id="error-<%= field.name %>" class="invalid-feedback" data-field-error="<%= field.name %>"></div>
+                      </div>
+                    </div>
+                  </div>
+                <% }) %>
+              </div>
+            <% } else { %>
+            <% const scalarFields = toolsEditor ? [
+              { name: 'platform_name', label: 'Tool Name', required: true },
+              { name: 'description', label: 'Description', multiline: true }
+            ] : [
               { name: 'title', label: 'Exercise Title', required: true },
               { name: 'platform_name', label: 'Platform', required: true },
               { name: 'description', label: 'Description', multiline: true }
@@ -37,16 +65,21 @@
                 <label for="edit-<%= field.name %>" class="form-label"><%= field.label %><% if (field.required) { %>&nbsp;<span class="text-danger" aria-hidden="true">*</span><% } %></label>
                 <div class="catalog-edit-control">
                   <% if (field.multiline) { %>
-                    <textarea class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" rows="4" aria-describedby="error-<%= field.name %>"><%= metadata[field.name] ?? '' %></textarea>
+                    <textarea class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" rows="4" <%- toolsEditor ? 'maxlength="255"' : '' %> aria-describedby="error-<%= field.name %>"><%= metadata[field.name] ?? '' %></textarea>
                   <% } else { %>
-                    <input class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" type="text" value="<%= metadata[field.name] ?? '' %>" aria-required="true" aria-describedby="error-<%= field.name %>">
+                    <input class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" type="text" <%- toolsEditor ? 'maxlength="255"' : '' %> value="<%= metadata[field.name] ?? '' %>" aria-required="true" aria-describedby="error-<%= field.name %>">
                   <% } %>
                   <div id="error-<%= field.name %>" class="invalid-feedback" data-field-error="<%= field.name %>"></div>
                 </div>
               </div>
             <% }) %>
             <div class="row gx-4">
-              <% const pairedFields = [
+              <% const pairedFields = toolsEditor ? [
+                { name: 'url', label: 'Tool URL', required: true, url: true },
+                { name: 'license', label: 'License' },
+                { name: 'interface', label: 'Standards Support' },
+                { name: 'contact_email', label: 'Contact Email', email: true }
+              ] : [
                 { name: 'iframe_url', label: 'Iframe URL', required: true, url: true },
                 { name: 'license', label: 'License' },
                 { name: 'author', label: 'Author', list: true, required: true },
@@ -76,7 +109,7 @@
                           </div>
                         </div>
                       <% } else { %>
-                        <input class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" type="<%= field.url ? 'url' : 'text' %>" value="<%= metadata[field.name] ?? '' %>" aria-required="<%= !!field.required %>" aria-describedby="error-<%= field.name %>">
+                        <input class="form-control" id="edit-<%= field.name %>" name="<%= field.name %>" type="<%= field.url ? 'url' : field.email ? 'email' : 'text' %>" <%- toolsEditor ? 'maxlength="255"' : '' %> value="<%= metadata[field.name] ?? '' %>" aria-required="<%= !!field.required %>" aria-describedby="error-<%= field.name %>">
                       <% } %>
                       <div id="error-<%= field.name %>" class="invalid-feedback" data-field-error="<%= field.name %>"></div>
                     </div>
@@ -84,7 +117,8 @@
                 </div>
               <% }) %>
             </div>
-            <p class="small text-muted" id="listInputHelp">For lists, enter one value and press Enter or Add. Use the remove button to delete a value. Individual values cannot contain commas.</p>
+            <% if (contentEditor) { %><p class="small text-muted" id="listInputHelp">For lists, enter one value and press Enter or Add. Use the remove button to delete a value. Individual values cannot contain commas.</p><% } %>
+            <% } %>
           </fieldset>
           <div class="d-flex justify-content-end flex-wrap gap-2 border-top pt-3 mt-3">
             <a id="catalogEditCancel" class="btn btn-outline-secondary" href="<%= returnTo %>">Cancel</a>

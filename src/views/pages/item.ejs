@@ -65,6 +65,7 @@ window.addEventListener('DOMContentLoaded', () => {
 //]]></script>
 <body>
     <div class="container catalog-item-container">
+        <a href="<%= typeof catalogBackURL === 'string' ? catalogBackURL : '/catalog' %>">← Content Catalog</a>
         <% const listValues = value => Array.isArray(value) ? value : (typeof value === 'string' ? value.split(',').filter(Boolean) : []); %>
         <% const iframeURL = safeCatalogURL(item.iframe_url); %>
         <div class="d-flex justify-content-between align-items-start gap-3 mb-3">

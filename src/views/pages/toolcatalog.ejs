@@ -17,11 +17,13 @@
         <% if (user && isAdmin) { %>
           <%- include('../partials/catalog-admin-toolbar') %>
         <% } %>
+        <%- include('../partials/catalog-results-settings') %>
         <div class="catalog-table-scroll" role="region" aria-label="Tools Catalog records, scroll horizontally on small screens" tabindex="0">
-        <table class="table table-striped">
+        <table data-catalog-paginated="tools" class="table table-striped">
             <thead>
                 <tr>
-                    <% if (user && isAdmin) { %><th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select all displayed records for deletion" disabled></th><% } %>
+                    <% if (user && isAdmin) { %><th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select current page for deletion" disabled></th><% } %>
+                    <th scope="col" class="catalog-row-number">#</th>
                     <th scope="col">Tool</th>
                     <th scope="col">Resource</th>
                     <th scope="col">Description</th>
@@ -31,9 +33,10 @@
                 </tr>
             </thead>
             <tbody>
-                <% toolsCatalog.forEach((tool) => { %>
-                    <tr>
+                <% toolsCatalog.forEach((tool, index) => { %>
+                    <tr data-catalog-record-id="<%= tool.id %>">
                     <% if (user && isAdmin) { %><td class="catalog-selection-cell"><input type="checkbox" class="form-check-input catalog-select-record" data-record-id="<%= tool.id %>" aria-label="Select <%= tool.platform_name %> for deletion" disabled></td><% } %>
+                    <td class="catalog-row-number" data-catalog-row-number><%= index + 1 %></td>
                     <td><a href="/toolcatalog/item/<%= tool.id %>" data-usage-entry-click data-catalog-type="TOOL" data-item-identifier="<%= tool.id %>"><%= tool.platform_name %></a></td>
                         <td><% const resourceURL = safeCatalogURL(tool.url); if (resourceURL) { %><a href="<%= resourceURL %>" target="_blank" rel="noopener" data-usage-external-click data-catalog-type="TOOL" data-item-identifier="<%= tool.id %>" data-link-type="tool_url">Open Tool</a><% } %></td>
                         <td><span class="short-description" data-description="<%= tool.description || '' %>" style="cursor: pointer;">
@@ -47,9 +50,11 @@
             </tbody>
         </table>
         </div>
+        <%- include('../partials/catalog-pagination', { paginationLabel: 'Tools catalog' }) %>
         <% if (user && isAdmin) { %><%- include('../partials/catalog-admin-config', { catalogAdminConfig }) %><% } %>
     </div>
 
+    <script src="/js/catalog-pagination.js" defer></script>
     <% if (user && isAdmin) { %>
       <%- include('../partials/catalog-delete-dialog', { catalogAdminConfig: {}, deletionAcknowledgement: 'DELETE TOOLS CATALOG', deletionWarning: 'This permanently deletes the confirmed records from the catalog. This action cannot be undone.' }) %>
       <script src="/js/catalog-admin.js" defer></script>

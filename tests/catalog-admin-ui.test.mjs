@@ -328,7 +328,7 @@ test(
               await page.$$eval('tbody .dropdown-menu.show .dropdown-item', (nodes) =>
                 nodes.map((node) => node.textContent.trim()),
               ),
-              ['View', 'Delete'],
+              ['View', 'Edit', 'Delete'],
             );
             assert.equal(
               await page.$eval('tbody .catalog-row-view', (node) => new URL(node.href).pathname),
@@ -429,6 +429,7 @@ test(
               );
               await open(catalog, 'admin', width);
               await page.click('#catalogSelectPage');
+              await page.click('#catalogSelectMatching');
               await preview();
               assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
               assert.equal(
@@ -640,7 +641,11 @@ test(
                     .every((node) => node.scrollWidth <= node.clientWidth),
                 ),
                 true,
-                'Dataset headings fit their columns',
+                JSON.stringify(
+                  await page.$$eval('thead th', (nodes) =>
+                    nodes.map((n) => [n.textContent.trim(), n.clientWidth, n.scrollWidth]),
+                  ),
+                ),
               );
             }
             await page.click('tbody .catalog-row-actions-toggle');
@@ -648,7 +653,7 @@ test(
               await page.$$eval('tbody .dropdown-menu.show .dropdown-item', (nodes) =>
                 nodes.map((node) => node.textContent.trim()),
               ),
-              ['View', 'Delete'],
+              ['View', 'Edit', 'Delete'],
             );
             await page.click('tbody .catalog-row-actions-toggle');
             await page.$eval('.catalog-table-scroll', (node) => {
@@ -673,7 +678,10 @@ test(
       await page.close();
     } finally {
       if (browser) await browser.close();
-      await new Promise((done) => server.close(done));
+      await new Promise((done) => {
+        server.close(done);
+        server.closeAllConnections();
+      });
     }
   },
 );

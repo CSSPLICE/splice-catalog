@@ -6,6 +6,15 @@ import { requireCatalogMutation } from '../middleware/catalogMutation.js';
 const router = express.Router();
 const controller = new DatasetCatalogController();
 
+router.use('/item/:id', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+router.get('/item/:id/edit', checkRole(roles.admin), (req, res) => controller.editDataset(req, res));
+router.post('/item/:id/update', checkRole(roles.admin), requireCatalogMutation('Update'), (req, res) =>
+  controller.updateDataset(req, res),
+);
+
 // Register fixed bulk routes before individual record routes; apply no-store even to rejected requests.
 router.use('/bulk-delete', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');

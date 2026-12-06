@@ -1086,28 +1086,9 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
-  const itemsPerPageSelect = document.getElementById('itemsPerPage');
-  const initialState = new URLSearchParams(window.location.search);
-  if (
-    itemsPerPageSelect &&
-    [...itemsPerPageSelect.options].some((option) => option.value === initialState.get('itemsPerPage'))
-  ) {
-    itemsPerPageSelect.value = initialState.get('itemsPerPage');
-  }
-  let ITEMS_PER_PAGE = parseInt(itemsPerPageSelect?.value || '25', 10);
-  const requestedPage = Number(initialState.get('page'));
-  let currentPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-
-  if (itemsPerPageSelect) {
-    itemsPerPageSelect.addEventListener('change', () => {
-      ITEMS_PER_PAGE = parseInt(itemsPerPageSelect.value, 10) || 25;
-      currentPage = 1;
-
-      const filtered = filterItems();
-      renderTable(filtered, currentPage);
-      renderPagination(filtered.length);
-    });
-  }
+  const initialPagination = window.catalogPagination.readState();
+  let ITEMS_PER_PAGE = initialPagination.pageSize;
+  let currentPage = initialPagination.page;
 
   // Matching is authoritative on the server; local pagination only slices these results.
   function filterItems() {
@@ -1149,7 +1130,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function refreshEditReturnLinks() {
     const returnTo = location.pathname + location.search + location.hash;
-    tableBody.querySelectorAll('.catalog-row-edit').forEach((link) => {
+    tableBody.querySelectorAll('.catalog-row-edit, a[data-usage-entry-click]').forEach((link) => {
       const url = new URL(link.href);
       url.searchParams.set('returnTo', returnTo);
       link.href = url.pathname + url.search;
@@ -1158,7 +1139,6 @@ document.addEventListener('DOMContentLoaded', function () {
   window.addEventListener('hashchange', refreshEditReturnLinks);
 
   function renderTable(items, page) {
-    const recordCountEl = document.getElementById('recordCount');
     tableBody.querySelectorAll('.catalog-row-actions-toggle').forEach((toggle) => {
       window.bootstrap?.Dropdown.getInstance(toggle)?.dispose();
     });
@@ -1170,7 +1150,6 @@ document.addEventListener('DOMContentLoaded', function () {
       cell.style.textAlign = 'center';
       cell.textContent = 'No results found.';
       tableBody.append(row);
-      if (recordCountEl) recordCountEl.textContent = 'Showing 0 results';
       syncBulkControls();
       return;
     }
@@ -1247,76 +1226,27 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     tableBody.append(fragment);
     refreshEditReturnLinks();
-    if (recordCountEl) {
-      recordCountEl.textContent = `Showing ${start + 1}-${Math.min(page * ITEMS_PER_PAGE, items.length)} of ${items.length} results`;
-    }
     syncBulkControls();
   }
 
+  const pager = window.catalogPagination.create({
+    getPage: () => currentPage,
+    setPage: (value) => {
+      currentPage = value;
+    },
+    getPageSize: () => ITEMS_PER_PAGE,
+    setPageSize: (value) => {
+      ITEMS_PER_PAGE = value;
+    },
+    onChange: () => {
+      const filtered = filterItems();
+      renderTable(filtered, currentPage);
+      renderPagination(filtered.length);
+    },
+  });
   function renderPagination(totalItems) {
+    pager.render(totalItems);
     updateURL(true);
-    paginationContainer.replaceChildren();
-    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
-    if (totalPages <= 1) return;
-
-    const ul = document.createElement('ul');
-    ul.className = 'pagination-list';
-
-    if (currentPage > 1) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = '#';
-      a.innerText = '< Previous';
-      a.className = 'pagination-btn';
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        currentPage--;
-        const filtered = filterItems();
-        renderTable(filtered, currentPage);
-        renderPagination(filtered.length);
-      });
-      li.appendChild(a);
-      ul.appendChild(li);
-    }
-
-    let startPage = Math.max(1, currentPage - 2);
-    let endPage = Math.min(totalPages, currentPage + 2);
-
-    for (let i = startPage; i <= endPage; i++) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = '#';
-      a.innerText = i;
-      a.className = currentPage === i ? 'active' : '';
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        currentPage = i;
-        const filtered = filterItems();
-        renderTable(filtered, currentPage);
-        renderPagination(filtered.length);
-      });
-      li.appendChild(a);
-      ul.appendChild(li);
-    }
-
-    if (currentPage < totalPages) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = '#';
-      a.innerText = 'Next >';
-      a.className = 'pagination-btn';
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        currentPage++;
-        const filtered = filterItems();
-        renderTable(filtered, currentPage);
-        renderPagination(filtered.length);
-      });
-      li.appendChild(a);
-      ul.appendChild(li);
-    }
-
-    paginationContainer.appendChild(ul);
   }
 
   function updateURL(replace = false) {
