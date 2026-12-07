@@ -182,7 +182,11 @@ test(
         AdminJS.prototype.watch = originalWatch;
       }
 
-      assert.deepEqual(admin.componentLoader.getComponents(), {}, 'the retained overrides must be unregistered');
+      assert.deepEqual(
+        Object.keys(admin.componentLoader.getComponents()).sort(),
+        ['SidebarBranding', 'SidebarFooter', 'SidebarResourceSection', 'SpliceDashboard', 'TopBar'],
+        'only dashboard and shell components are registered; legacy deletion overrides stay unregistered',
+      );
 
       const api = new ApiController({ admin }, { email: 'synthetic-admin@example.test' });
       await t.test(
@@ -246,7 +250,7 @@ test(
       );
 
       await t.test(
-        'the Gulp task retains all four JSX files but the production bundle excludes the overrides',
+        'the Gulp task retains legacy JSX and packages the dashboard while its bundle excludes deletion overrides',
         async () => {
           const { adminComponents } = await import('../gulpfile.mjs');
           const project = join(directory, 'packaging');
@@ -263,13 +267,22 @@ test(
             process.chdir(root);
           }
           const names = await readdir(source);
-          assert.equal(names.length, 4);
+          for (const name of [
+            'SelectionPlacement.jsx',
+            'SLCListDeleteSlot.jsx',
+            'SLCSelectedDeleteTable.jsx',
+            'SLCSelectedDeleteToolbar.jsx',
+          ])
+            assert.ok(names.includes(name));
           for (const name of names)
             assert.equal(await readFile(join(source, name), 'utf8'), await readFile(join(destination, name), 'utf8'));
           const { ComponentLoader } = await import('adminjs');
           const copiedLoader = new ComponentLoader();
           for (const [name, path] of Object.entries(admin.componentLoader.getComponents())) {
-            copiedLoader.override(name, join(destination, `${path.split('/').at(-1)}.jsx`));
+            copiedLoader[name === 'SpliceDashboard' ? 'add' : 'override'](
+              name,
+              join(destination, `${path.split('/').at(-1)}.jsx`),
+            );
           }
           const bundleDirectory = join(project, '.adminjs');
           await mkdir(bundleDirectory);
@@ -283,6 +296,7 @@ test(
             .setInputOption('input', entry)
             .setOutputOption('file', join(directory, 'production-bundle.js'));
           await componentsBundler.build();
+          assert.match(await readFile(join(directory, 'production-bundle.js'), 'utf8'), /SPLICE Administration/);
           assert.doesNotMatch(
             await readFile(join(directory, 'production-bundle.js'), 'utf8'),
             /Delete selected|SelectionPlacement|SLCListDeleteSlot|SLCSelectedDeleteTable|SLCSelectedDeleteToolbar/,
@@ -301,6 +315,7 @@ test(
         /Delete selected|SelectionPlacement|SLCListDeleteSlot|SLCSelectedDeleteTable|SLCSelectedDeleteToolbar/,
       );
       const app = express();
+      app.use(express.static(join(root, 'src/public')));
       const router = express.Router();
       router.use((req, res, next) => {
         req.session = { adminUser: { email: 'synthetic-admin@example.test' } };
@@ -354,6 +369,12 @@ test(
             const field = id === 'slc_tools_catalog' ? 'platform_name' : 'title';
             await open(path);
             await page.waitForSelector(`[data-css="${id}-list-table-wrapper"]`);
+            assert.equal(await page.$('[data-css="topbar"]'), null);
+            const listTop = await page.$eval(
+              `[data-css="${id}-list-breadcrumbs"]`,
+              (el) => el.getBoundingClientRect().top,
+            );
+            assert.ok(listTop >= 0 && listTop <= 48, 'list starts at its normal inset without a header gap');
             await noDeletionControls();
             assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 100);
             assert.equal(await page.$$eval('input[type="checkbox"]', (nodes) => nodes.length), 0);
@@ -366,6 +387,7 @@ test(
             await noDeletionControls();
             await page.click('[data-testid="action-edit"]');
             await page.waitForSelector(`input[name="${field}"]`);
+            assert.equal(await page.$('[data-css="topbar"]'), null);
             if (id === 'slc_tools_catalog') {
               assert.equal(
                 await page.$eval('input[name="lti_credentials"]', (node) => node.value),
@@ -377,6 +399,11 @@ test(
             await page.click('[data-testid="action-new"]');
             await page.waitForFunction(() => location.pathname.endsWith('/actions/new'));
             await page.waitForSelector(`input[name="${field}"]`);
+            const formTop = await page.$eval(
+              `[data-css="${id}-new-breadcrumbs"]`,
+              (el) => el.getBoundingClientRect().top,
+            );
+            assert.ok(formTop >= 0 && formTop <= 48, 'creation form starts at its normal inset without a header gap');
             await noDeletionControls();
             await open(path);
             await page.click(`[data-css="${id}-filter-button"]`);

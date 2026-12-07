@@ -13,6 +13,7 @@ import { Database, Resource } from '@adminjs/typeorm';
 import AdminJSExpress from '@adminjs/express';
 import { SlcItemAdminResource } from './SlcItemAdminResource.js';
 import { ItemClassificationAdminResource } from './ItemClassificationAdminResource.js';
+import { dashboardHandler } from './dashboard-data.js';
 const { buildRouter } = AdminJSExpress;
 
 function buildOrigin(request: ActionRequest): string {
@@ -46,31 +47,69 @@ export function setup() {
   };
 
   const componentLoader = new ComponentLoader();
+  const dashboard = componentLoader.add('SpliceDashboard', './components/Dashboard');
+  componentLoader.override('SidebarBranding', './components/SidebarBranding');
+  componentLoader.override('SidebarResourceSection', './components/SidebarResourceSection');
+  componentLoader.override('SidebarFooter', './components/SidebarFooter');
+  componentLoader.override('TopBar', './components/TopBar');
 
   const itemsResource = new SlcItemAdminResource(slc_item_catalog);
   const adminJs = new AdminJS({
     componentLoader,
+    dashboard: { component: dashboard, handler: dashboardHandler },
+    branding: {
+      companyName: 'SPLICE',
+      logo: false,
+      withMadeWithLove: false,
+      theme: {
+        colors: { primary100: '#0d6efd', sidebar: '#ffffff', bg: '#f5f7fb', grey100: '#172331' },
+      },
+    },
+    assets: { styles: ['/css/admin-dashboard.css'] },
+    locale: {
+      language: 'en',
+      translations: {
+        en: {
+          labels: {
+            slc_item_catalog: 'Content Catalog',
+            slc_tools_catalog: 'Tools Catalog',
+            dataset_catalog: 'Dataset Catalog',
+            OntologyClasses: 'Ontology Classes',
+            OntologyRelations: 'Ontology Relations',
+            OntologyAliases: 'Ontology Aliases',
+            ItemClassification: 'Item Classification',
+            SearchAlias: 'Search Alias',
+            ValidationJob: 'Validation Jobs',
+            ValidationJobConstraint: 'Validation Constraints',
+          },
+        },
+      },
+    },
     resources: [
       {
         resource: itemsResource,
-        options: catalogOptions,
+        options: { ...catalogOptions, navigation: { name: 'Catalogs', icon: 'BookOpen' } },
       },
       {
         resource: slc_tools_catalog,
-        options: catalogOptions,
+        options: { ...catalogOptions, navigation: { name: 'Catalogs', icon: 'Tool' } },
       },
       {
         resource: dataset_catalog,
-        options: catalogOptions,
+        options: { ...catalogOptions, navigation: { name: 'Catalogs', icon: 'Database' } },
       },
-      { resource: OntologyClasses },
-      { resource: OntologyRelations },
-      { resource: OntologyAliases },
-      { resource: new ItemClassificationAdminResource(ItemClassification, itemsResource) },
-      { resource: SearchAlias },
+      { resource: OntologyClasses, options: { navigation: { name: 'Ontology', icon: 'Layers' } } },
+      { resource: OntologyRelations, options: { navigation: { name: 'Ontology', icon: 'GitBranch' } } },
+      { resource: OntologyAliases, options: { navigation: { name: 'Ontology', icon: 'Tag' } } },
+      {
+        resource: new ItemClassificationAdminResource(ItemClassification, itemsResource),
+        options: { navigation: { name: 'Ontology', icon: 'List' } },
+      },
+      { resource: SearchAlias, options: { navigation: { name: 'Ontology', icon: 'Search' } } },
       {
         resource: ValidationJob,
         options: {
+          navigation: { name: 'Validation', icon: 'CheckSquare' },
           listProperties: [
             'id',
             'submitted_at',
@@ -128,6 +167,7 @@ export function setup() {
       {
         resource: ValidationJobConstraint,
         options: {
+          navigation: { name: 'Validation', icon: 'CheckSquare' },
           actions: {
             new: { isAccessible: false },
             edit: { isAccessible: false },

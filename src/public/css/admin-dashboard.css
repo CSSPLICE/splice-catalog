@@ -1,0 +1,454 @@
+/* SPLICE shell overrides are scoped to AdminJS's documented component hooks. */
+[data-css='app'] [class*='splice-admin-'] {
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+[data-css='app'] {
+  color: #172331;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+[data-css='app-content'] {
+  min-width: 0;
+  background: #f5f7fb;
+}
+[data-css='sidebar'] {
+  background: #fff;
+  border-right: 1px solid #dfe5ed;
+  overflow: hidden;
+}
+[data-css='sidebar-resources'] {
+  min-height: 0;
+  overflow-y: auto;
+}
+[data-css='sidebar-footer'] {
+  flex-shrink: 0;
+}
+.splice-admin-brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  margin: 0 22px;
+  padding: 26px 8px;
+  border-bottom: 1px solid #dfe5ed;
+  color: #172331;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+}
+.splice-admin-brand:hover {
+  background: #f5f7fb;
+}
+.splice-admin-brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 0.65rem;
+  background: linear-gradient(135deg, #4197ff, #0952bd);
+  color: #fff;
+  font-size: 1.7rem;
+  font-weight: 400;
+}
+.splice-admin-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.splice-admin-icon svg {
+  display: block;
+}
+.splice-admin-navigation {
+  padding: 22px 16px;
+}
+.splice-admin-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: #172331;
+  font-size: 14px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.splice-admin-nav-link:hover {
+  background: #f0f5fc;
+  color: #0755c9;
+}
+.splice-admin-nav-link.active {
+  background: #e7f0ff;
+  color: #0755c9;
+  font-weight: 600;
+}
+.splice-admin-nav-section {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #dfe5ed;
+}
+.splice-admin-nav-section:first-of-type {
+  margin-top: 14px;
+  padding-top: 0;
+  border-top: 0;
+}
+.splice-admin-nav-section h2 {
+  margin: 0 12px 8px;
+  color: #536071;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.splice-admin-mobile-navigation {
+  display: none;
+}
+.splice-admin-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 8px;
+  color: #172331;
+  border: 1px solid #dfe5ed;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+.splice-admin-sidebar-account {
+  padding: 14px 16px;
+  border-top: 1px solid #dfe5ed;
+  background: #fff;
+}
+.splice-admin-account {
+  position: relative;
+  flex-shrink: 0;
+}
+.splice-admin-account summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.splice-admin-account summary:hover {
+  background: #f5f7fb;
+}
+.splice-admin-account-label {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.splice-admin-account-label > span {
+  display: block;
+  color: #536071;
+}
+.splice-admin-account summary::-webkit-details-marker {
+  display: none;
+}
+.splice-admin-account nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 60;
+  min-width: 140px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #dfe5ed;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px #17233114;
+}
+.splice-admin-account nav a {
+  display: block;
+  color: #172331;
+  font-size: 14px;
+  text-decoration: none;
+  padding: 12px;
+  border-radius: 4px;
+}
+.splice-admin-account nav a:hover {
+  background: #f0f5fc;
+}
+.splice-admin-skip {
+  position: absolute;
+  top: -100px;
+  left: 12px;
+  padding: 12px;
+  z-index: 100;
+  background: #fff;
+}
+.splice-admin-skip:focus {
+  top: 8px;
+}
+.splice-admin-dashboard {
+  container: splice-dashboard / inline-size;
+  padding: 28px;
+  width: 100%;
+  box-sizing: border-box;
+  line-height: 1.5;
+}
+.splice-admin-dashboard h1,
+.splice-admin-dashboard h2,
+.splice-admin-dashboard h3,
+.splice-admin-dashboard p {
+  margin: 0;
+}
+.splice-admin-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(200px, 14cqi, 240px);
+  padding: 32px 40px;
+  border-radius: 14px;
+  color: #fff;
+  background:
+    linear-gradient(90deg, rgba(0, 10, 25, 0.72), rgba(0, 10, 25, 0.2)),
+    url('/images/splice1.jpg') center 54% / cover;
+}
+.splice-admin-hero .splice-admin-eyebrow {
+  margin-bottom: 6px;
+  color: #e4edfa;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.splice-admin-hero h1 {
+  margin-bottom: 12px;
+  font-size: clamp(32px, 4.4cqi, 64px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+.splice-admin-hero p:last-child {
+  max-width: 900px;
+  font-size: 16px;
+}
+.splice-admin-section-heading {
+  margin-bottom: 22px;
+}
+.splice-admin-section-heading h2 {
+  margin-bottom: 2px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+.splice-admin-section-heading p {
+  color: #536071;
+  font-size: 15px;
+}
+.splice-admin-catalogs {
+  margin-top: 28px;
+}
+.splice-admin-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.splice-admin-catalog-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid #dfe5ed;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 3px #17233106;
+}
+.splice-admin-card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.splice-admin-catalog-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  background: #e7f0ff;
+  color: #0d6efd;
+}
+.splice-admin-card-heading h3 {
+  margin: 2px 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+.splice-admin-card-heading p {
+  color: #536071;
+  font-size: 14px;
+}
+.splice-admin-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-top: auto;
+  padding-bottom: 18px;
+  color: #536071;
+  font-size: 12px;
+}
+.splice-admin-card-meta > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.splice-admin-card-meta .splice-admin-count {
+  color: #172331;
+  font-size: 14px;
+  font-weight: 600;
+}
+.splice-admin-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 18px;
+  border-top: 1px solid #edf0f5;
+}
+.splice-admin-button {
+  display: inline-flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 1px solid #0d6efd;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.splice-admin-button-outline {
+  background: #fff;
+  color: #0755c9;
+}
+.splice-admin-button-outline:hover {
+  background: #e7f0ff;
+}
+.splice-admin-button-primary {
+  color: #fff;
+  background: #0d6efd;
+}
+.splice-admin-button-primary:hover {
+  color: #fff;
+  background: #0b5ed7;
+}
+.splice-admin-quick-tools {
+  margin-top: 24px;
+  padding: 24px;
+  border: 1px solid #dfe5ed;
+  border-radius: 14px;
+  background: #fff;
+}
+.splice-admin-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.splice-admin-tool {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #dfe5ed;
+  border-radius: 10px;
+  color: #172331;
+  text-decoration: none;
+}
+.splice-admin-tool:hover {
+  border-color: #0d6efd;
+  background: #f7faff;
+}
+.splice-admin-tool > .splice-admin-icon:first-child {
+  color: #0d6efd;
+}
+.splice-admin-tool > .splice-admin-icon:last-child {
+  margin-left: auto;
+}
+.splice-admin-tool h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.splice-admin-tool p {
+  color: #536071;
+  font-size: 14px;
+}
+.splice-admin-dashboard:focus {
+  outline: none;
+}
+.splice-admin-navigation a:focus-visible,
+.splice-admin-brand:focus-visible,
+.splice-admin-mobile-navigation button:focus-visible,
+.splice-admin-sidebar-account :is(a, summary):focus-visible,
+.splice-admin-dashboard a:focus-visible {
+  outline: 3px solid #0755c9;
+  outline-offset: 3px;
+}
+@container splice-dashboard (max-width: 1000px) {
+  .splice-admin-catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container splice-dashboard (max-width: 620px) {
+  .splice-admin-catalog-grid,
+  .splice-admin-tools-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .splice-admin-hero {
+    min-height: 0;
+    padding: 24px;
+  }
+  .splice-admin-quick-tools {
+    padding: 20px;
+  }
+}
+@media (max-width: 1323px) {
+  .splice-admin-mobile-navigation {
+    display: flex;
+    flex-shrink: 0;
+    padding: 12px 28px 0;
+  }
+}
+@media (max-width: 600px) {
+  .splice-admin-dashboard {
+    padding: 16px;
+  }
+  .splice-admin-mobile-navigation {
+    padding: 12px 16px 0;
+  }
+  .splice-admin-section-heading h2 {
+    font-size: 22px;
+  }
+  .splice-admin-catalog-card {
+    padding: 20px;
+  }
+  .splice-admin-card-heading {
+    gap: 12px;
+  }
+  .splice-admin-card-heading h3 {
+    font-size: 19px;
+  }
+  .splice-admin-tool {
+    padding: 16px;
+    gap: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-css='sidebar'] {
+    transition: none;
+  }
+}
