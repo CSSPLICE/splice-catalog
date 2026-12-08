@@ -20,7 +20,7 @@ const slotSelector = '[data-testid="slc-delete-selected-slot"]';
 const fixturePid = (id) => `https://example.test/exercise/${id}/a%2Fb?x=1&y=2#section`;
 
 test(
-  'catalog deletion is disabled in the real AdminJS UI and API while other resources and builds are preserved',
+  'native catalog deletion is disabled in the real AdminJS UI and API while other resources and builds are preserved',
   { timeout: 180000 },
   async (t) => {
     assert.ok(existsSync(executablePath), 'Set CHROME_BIN to a local Chrome executable');
@@ -146,6 +146,7 @@ test(
               platform_name: `Tool ${id}`,
               platform: id <= 100 ? 'Alpha' : 'Beta',
               title: `Dataset ${id}`,
+              dataset_name: `Dataset ${id}`,
               catalog_type: 'SLCToolsCatalog',
               url: 'https://example.test/tool',
               lti_credentials: 'SYNTHETIC_ADMIN_ONLY_METADATA',
@@ -184,8 +185,18 @@ test(
 
       assert.deepEqual(
         Object.keys(admin.componentLoader.getComponents()).sort(),
-        ['SidebarBranding', 'SidebarFooter', 'SidebarResourceSection', 'SpliceDashboard', 'TopBar'],
-        'only dashboard and shell components are registered; legacy deletion overrides stay unregistered',
+        [
+          'RecordInList',
+          'RecordsTableHeader',
+          'SidebarBranding',
+          'SidebarFooter',
+          'SidebarResourceSection',
+          'SpliceDashboard',
+          'SpliceListValue',
+          'SpliceResourceList',
+          'TopBar',
+        ],
+        'dashboard, shell and shared list components are registered; legacy deletion overrides stay unregistered',
       );
 
       const api = new ApiController({ admin }, { email: 'synthetic-admin@example.test' });
@@ -211,7 +222,7 @@ test(
               { params: { resourceId: id, action: 'list' }, query: {}, method: 'get' },
               {},
             );
-            assert.equal(listed.meta.perPage, 100);
+            assert.equal(listed.meta.perPage, 25);
           }
           assert.equal(admin.findResource(resourceId).idName(), 'id');
           assert.deepEqual(
@@ -279,10 +290,9 @@ test(
           const { ComponentLoader } = await import('adminjs');
           const copiedLoader = new ComponentLoader();
           for (const [name, path] of Object.entries(admin.componentLoader.getComponents())) {
-            copiedLoader[name === 'SpliceDashboard' ? 'add' : 'override'](
-              name,
-              join(destination, `${path.split('/').at(-1)}.jsx`),
-            );
+            copiedLoader[
+              ['SpliceDashboard', 'SpliceListValue', 'SpliceResourceList'].includes(name) ? 'add' : 'override'
+            ](name, join(destination, `${path.split('/').at(-1)}.jsx`));
           }
           const bundleDirectory = join(project, '.adminjs');
           await mkdir(bundleDirectory);
@@ -345,7 +355,7 @@ test(
         if (path.startsWith(listPath) && !/\/records\//.test(path))
           await page.waitForSelector('[data-css="slc_item_catalog-list-table-wrapper"]');
       }
-      async function noDeletionControls() {
+      async function noNativeDeletionControls() {
         for (const selector of [
           buttonSelector,
           slotSelector,
@@ -375,16 +385,22 @@ test(
               (el) => el.getBoundingClientRect().top,
             );
             assert.ok(listTop >= 0 && listTop <= 48, 'list starts at its normal inset without a header gap');
-            await noDeletionControls();
-            assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 100);
+            await noNativeDeletionControls();
+            assert.equal(await page.$$eval('tbody [data-id]', (nodes) => nodes.length), 25);
             assert.equal(await page.$$eval('input[type="checkbox"]', (nodes) => nodes.length), 0);
             assert.equal(await page.$$eval('caption', (nodes) => nodes.length), 0);
-            await page.hover('[data-id="1"] [data-testid="actions-dropdown"]');
-            await page.waitForSelector('[data-id="1"] [data-testid="action-show"]', { visible: true });
-            await page.click('[data-id="1"] [data-testid="action-show"]');
+            await page.click('[data-id="1"] [data-testid="actions-dropdown"]');
+            if (id === resourceId) {
+              await page.click('[data-id="1"] .splice-admin-row-action-links [data-testid="action-edit"]');
+              await page.waitForSelector(`input[name="${field}"]`);
+              await page.click('[data-testid="action-show"]');
+            } else {
+              await page.waitForSelector('[data-id="1"] [data-testid="action-show"]', { visible: true });
+              await page.click('[data-id="1"] [data-testid="action-show"]');
+            }
             await page.waitForFunction(() => location.pathname.endsWith('/records/1/show'));
             await page.waitForSelector(`[data-testid="property-show-${field}"]`);
-            await noDeletionControls();
+            await noNativeDeletionControls();
             await page.click('[data-testid="action-edit"]');
             await page.waitForSelector(`input[name="${field}"]`);
             assert.equal(await page.$('[data-css="topbar"]'), null);
@@ -394,7 +410,7 @@ test(
                 'SYNTHETIC_ADMIN_ONLY_METADATA',
               );
             }
-            await noDeletionControls();
+            await noNativeDeletionControls();
             await open(path);
             await page.click('[data-testid="action-new"]');
             await page.waitForFunction(() => location.pathname.endsWith('/actions/new'));
@@ -404,7 +420,7 @@ test(
               (el) => el.getBoundingClientRect().top,
             );
             assert.ok(formTop >= 0 && formTop <= 48, 'creation form starts at its normal inset without a header gap');
-            await noDeletionControls();
+            await noNativeDeletionControls();
             await open(path);
             await page.click(`[data-css="${id}-filter-button"]`);
             await page.waitForSelector(`[data-css="${id}-filter-drawer-button-apply"]`, { visible: true });
@@ -412,14 +428,14 @@ test(
             await page.locator(`[data-css="${id}-filter-drawer-button-apply"]`).click();
             await page.waitForFunction(() => location.search.includes('Missing'));
             await page.waitForFunction(() => document.querySelectorAll('tbody [data-id]').length === 0);
-            await noDeletionControls();
-            await open(path + '?page=2');
+            await noNativeDeletionControls();
+            await open(path + '?page=2&perPage=100');
             await page.waitForFunction(() => document.querySelectorAll('tbody [data-id]').length === 5);
-            await noDeletionControls();
+            await noNativeDeletionControls();
             await page.setViewport({ width: 375, height: 900 });
             try {
               await open(path);
-              await noDeletionControls();
+              await noNativeDeletionControls();
               assert.equal(await page.$$eval('input[type="checkbox"]', (nodes) => nodes.length), 0);
             } finally {
               await page.setViewport({ width: 1440, height: 1000 });
@@ -451,7 +467,7 @@ test(
           `${count} selected records retain the stock counter and other actions without deletion controls`,
           async () => {
             reset();
-            await open();
+            await open(listPath + '?perPage=100');
             if (count === 100) await page.click('thead input[type="checkbox"]');
             else for (let id = 1; id <= count; id++) await select(id);
             await page.waitForSelector('caption [data-testid="action-keepSelection"]');
@@ -460,7 +476,7 @@ test(
               {},
               count,
             );
-            await noDeletionControls();
+            await noNativeDeletionControls();
             assert.equal(await page.$$eval('caption [data-testid="action-keepSelection"]', (nodes) => nodes.length), 1);
             assert.deepEqual(removed, []);
             assert.deepEqual(bulkGets, []);
@@ -477,7 +493,7 @@ test(
         await select(102);
         await select(104);
         await page.waitForSelector('caption [data-testid="action-keepSelection"]');
-        await noDeletionControls();
+        await noNativeDeletionControls();
         assert.deepEqual(bulkGets, []);
         assert.deepEqual(bulkPosts, []);
         assert.deepEqual(removed, []);
@@ -486,20 +502,21 @@ test(
 
       await t.test('List, Show and Edit navigation preserves numeric routing without deletion controls', async () => {
         reset();
-        await open();
-        await page.hover('[data-id="42"] [data-testid="actions-dropdown"]');
-        await page.waitForSelector('[data-id="42"] [data-testid="action-show"]', { visible: true });
-        await page.click('[data-id="42"] [data-testid="action-show"]');
+        await open(listPath + '?page=2');
+        await page.click('[data-id="42"] [data-testid="actions-dropdown"]');
+        await page.click('[data-id="42"] .splice-admin-row-action-links [data-testid="action-edit"]');
+        await page.waitForSelector('input[name="title"]');
+        await page.click('[data-testid="action-show"]');
         await page.waitForFunction(() => location.pathname.endsWith('/records/42/show'));
         await page.waitForSelector('[data-testid="property-show-title"]');
         assert.match(await page.content(), /Exercise 042/);
-        await noDeletionControls();
+        await noNativeDeletionControls();
         await page.click('[data-testid="action-edit"]');
         await page.waitForFunction(() => location.pathname.endsWith('/records/42/edit'));
         await page.waitForFunction(() => document.querySelector('input[name="title"]')?.value === 'Exercise 042');
-        await noDeletionControls();
+        await noNativeDeletionControls();
         await page.locator('[data-css="slc_item_catalog-edit-breadcrumbs"] a:nth-child(2)').click();
-        await noDeletionControls();
+        await noNativeDeletionControls();
         assert.equal(storage.get(slc_item_catalog).get(42).persistentID, fixturePid(42));
       });
 
@@ -508,10 +525,10 @@ test(
         try {
           await page.setViewport({ width: 375, height: 900 });
           await open();
-          await noDeletionControls();
+          await noNativeDeletionControls();
           await select(1);
           await page.waitForSelector('caption [data-testid="action-keepSelection"]');
-          await noDeletionControls();
+          await noNativeDeletionControls();
           assert.deepEqual(removed, []);
           assert.deepEqual(bulkGets, []);
           assert.deepEqual(bulkPosts, []);

@@ -31,27 +31,42 @@ export function setup() {
     Resource,
   });
 
-  const catalogOptions: ResourceOptions = {
-    actions: {
-      delete: { isAccessible: false, isVisible: false },
-      bulkDelete: { isAccessible: false, isVisible: false },
-      list: {
-        before: async (request) => {
-          if (request.query && !request.query.perPage) {
-            request.query.perPage = 100;
-          }
-          return request;
-        },
-      },
-    },
-  };
-
   const componentLoader = new ComponentLoader();
   const dashboard = componentLoader.add('SpliceDashboard', './components/Dashboard');
+  const resourceList = componentLoader.add('SpliceResourceList', './components/ResourceList');
+  const listValue = componentLoader.add('SpliceListValue', './components/ResourceListValue');
+  componentLoader.override('RecordInList', './components/ResourceListRecord');
+  componentLoader.override('RecordsTableHeader', './components/ResourceListTableHeader');
   componentLoader.override('SidebarBranding', './components/SidebarBranding');
   componentLoader.override('SidebarResourceSection', './components/SidebarResourceSection');
   componentLoader.override('SidebarFooter', './components/SidebarFooter');
   componentLoader.override('TopBar', './components/TopBar');
+
+  // Presentation metadata opts all catalogs into the same list, without replacing native handlers.
+  const catalogOptions = (columns: string[], nameProperty: string, links: Record<string, string>): ResourceOptions => ({
+    listProperties: columns,
+    properties: Object.fromEntries(
+      columns.map((name) => [
+        name,
+        {
+          components: { list: listValue },
+          custom: { spliceList: true, spliceName: name === nameProperty, spliceLinkLabel: links[name] },
+        },
+      ]),
+    ),
+    actions: {
+      delete: { isAccessible: false, isVisible: false },
+      bulkDelete: { isAccessible: false, isVisible: false },
+      list: {
+        component: resourceList,
+        hideActionHeader: true,
+        before: async (request: ActionRequest) => {
+          request.query = { ...request.query, perPage: request.query?.perPage || 25 };
+          return request;
+        },
+      },
+    },
+  });
 
   const itemsResource = new SlcItemAdminResource(slc_item_catalog);
   const adminJs = new AdminJS({
@@ -82,21 +97,58 @@ export function setup() {
             ValidationJob: 'Validation Jobs',
             ValidationJobConstraint: 'Validation Constraints',
           },
+          resources: {
+            slc_tools_catalog: {
+              properties: { id: 'ID', platform_name: 'Platform Name', url: 'URL', license: 'License' },
+              messages: { listDescription: 'Manage learning tools, platforms, and associated metadata.' },
+            },
+            dataset_catalog: {
+              properties: {
+                id: 'ID',
+                title: 'Dataset Name',
+                dataset_name: 'Dataset Name',
+                resource_url: 'Source',
+                rights: 'Rights',
+              },
+              messages: { listDescription: 'Manage research datasets, sources, and usage rights.' },
+            },
+            slc_item_catalog: {
+              properties: { id: 'ID', title: 'Title', platform_name: 'Platform', license: 'License' },
+              messages: {
+                listDescription: 'Manage Smart Learning Content and associated metadata.',
+              },
+            },
+          },
         },
       },
     },
     resources: [
       {
         resource: itemsResource,
-        options: { ...catalogOptions, navigation: { name: 'Catalogs', icon: 'BookOpen' } },
+        options: {
+          ...catalogOptions(['id', 'title', 'platform_name', 'license'], 'title', { license: 'View license' }),
+          navigation: { name: 'Catalogs', icon: 'BookOpen' },
+        },
       },
       {
         resource: slc_tools_catalog,
-        options: { ...catalogOptions, navigation: { name: 'Catalogs', icon: 'Tool' } },
+        options: {
+          ...catalogOptions(['id', 'platform_name', 'url', 'license'], 'platform_name', {
+            url: 'Open URL',
+            license: 'View license',
+          }),
+          navigation: { name: 'Catalogs', icon: 'Tool' },
+        },
       },
       {
         resource: dataset_catalog,
-        options: { ...catalogOptions, navigation: { name: 'Catalogs', icon: 'Database' } },
+        options: {
+          ...catalogOptions(['id', 'title', 'resource_url', 'rights'], 'title', {
+            resource_url: 'View source',
+            rights: 'View rights',
+          }),
+          navigation: { name: 'Catalogs', icon: 'Database' },
+        },
       },
       { resource: OntologyClasses, options: { navigation: { name: 'Ontology', icon: 'Layers' } } },
       { resource: OntologyRelations, options: { navigation: { name: 'Ontology', icon: 'GitBranch' } } },

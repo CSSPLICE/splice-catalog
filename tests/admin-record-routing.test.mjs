@@ -318,8 +318,11 @@ for (const count of [1, 3, 100]) {
 
 test('the SLC list retains default pagination, explicit page sizes and non-deletion actions', async () => {
   for (const [query, count] of [
-    [{}, 100],
+    [{}, 25],
+    [{ perPage: '10' }, 10],
     [{ perPage: '25' }, 25],
+    [{ perPage: '50' }, 50],
+    [{ perPage: '100' }, 100],
   ]) {
     const response = await api.resourceAction(resourceRequest(itemResource, 'list', query), {});
     assert.equal(response.meta.perPage, count);
@@ -369,10 +372,12 @@ for (const model of [slc_tools_catalog, dataset_catalog]) {
       assert.equal(action.isVisible({}), true);
     }
     for (const [query, perPage, count, total] of [
-      [{}, 100, 100, 105],
+      [{}, 25, 25, 105],
       [{ perPage: '25' }, 25, 25, 105],
-      [{ page: '2' }, 100, 5, 105],
-      [{ ['filters.' + field]: 'Alpha' }, 100, 53, 53],
+      [{ page: '2' }, 25, 25, 105],
+      [{ page: '5' }, 25, 5, 105],
+      [{ page: '2', perPage: '100' }, 100, 5, 105],
+      [{ ['filters.' + field]: 'Alpha' }, 25, 25, 53],
     ]) {
       const response = await api.resourceAction(resourceRequest(resource, 'list', query), {});
       assert.equal(response.meta.perPage, perPage);

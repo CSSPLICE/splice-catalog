@@ -15,7 +15,7 @@ export function scriptsAssets() {
 }
 
 export function adminComponents() {
-  return gulp.src('./src/admin-panel/components/**/*.jsx').pipe(gulp.dest('./dist/admin-panel/components'));
+  return gulp.src('./src/admin-panel/components/**/*.{jsx,js}').pipe(gulp.dest('./dist/admin-panel/components'));
 }
 
 function finish(done) {

@@ -119,10 +119,14 @@ test(
         }
         assert.equal(admin.options.branding.withMadeWithLove, false);
         assert.deepEqual(Object.keys(admin.componentLoader.getComponents()).sort(), [
+          'RecordInList',
+          'RecordsTableHeader',
           'SidebarBranding',
           'SidebarFooter',
           'SidebarResourceSection',
           'SpliceDashboard',
+          'SpliceListValue',
+          'SpliceResourceList',
           'TopBar',
         ]);
       });
@@ -301,6 +305,8 @@ test(
               document.querySelector('[data-css="app-content"]').clientWidth,
             image: getComputedStyle(document.querySelector('.splice-admin-hero')).backgroundImage,
           }));
+          if (width >= 1324)
+            assert.equal(await page.$eval('[data-css="sidebar"]', (el) => el.getBoundingClientRect().width), 256);
           assert.equal(layout.cards, columns, `catalog columns at ${width}`);
           assert.equal(layout.tools, tools, `tool columns at ${width}`);
           assert.equal(layout.overflow, false, `no horizontal overflow at ${width}`);
