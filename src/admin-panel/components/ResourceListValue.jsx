@@ -2,9 +2,21 @@ import React from 'react';
 import { ActionButton } from 'adminjs';
 import { Icon } from '@adminjs/design-system';
 import { httpURL } from './CatalogRecordNavigation';
+import ValidationJobListValue from './ValidationJobListValue';
+import ValidationConstraintListValue from './ValidationConstraintListValue';
+import { isValidationConstraintList } from './validationConstraints';
+import SearchAliasListValue from './SearchAliasListValue';
+import { isSearchAliasList } from './searchAliases';
+import { isValidationJobList } from './validationJobs';
 
-/** List-only formatting; Show and Edit keep every original value and renderer. */
-export default function ResourceListValue({ record, property, resource }) {
+/** Shared list formatting plus the dynamic Findings field on native constraint Show. */
+export default function ResourceListValue({ record, property, resource, where }) {
+  if (isValidationJobList(resource))
+    return <ValidationJobListValue record={record} property={property} resource={resource} />;
+  if (isValidationConstraintList(resource))
+    return <ValidationConstraintListValue record={record} property={property} resource={resource} where={where} />;
+  if (isSearchAliasList(resource))
+    return <SearchAliasListValue record={record} property={property} resource={resource} />;
   const raw = record.params[property.path];
   const datasetName = resource.id === 'dataset_catalog' && property.custom?.spliceName;
   // Match the public Dataset title precedence; legacy dataset_name is only a fallback.

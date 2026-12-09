@@ -6,7 +6,15 @@ import { OriginalRecordsTableHeader, SortLink, useTranslation } from 'adminjs';
 export default function ResourceListTableHeader(props) {
   const { properties, sortBy, direction, onSelectAll, selectedAll } = props;
   const { translateProperty } = useTranslation();
-  if (!properties.some((property) => property.custom?.spliceList)) {
+  if (
+    !properties.some(
+      (property) =>
+        property.custom?.spliceList ||
+        property.custom?.spliceValidationJobs ||
+        property.custom?.spliceValidationConstraints ||
+        property.custom?.spliceSearchAliases,
+    )
+  ) {
     return <OriginalRecordsTableHeader {...props} />;
   }
   return (

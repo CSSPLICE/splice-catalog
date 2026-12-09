@@ -1,3 +1,4 @@
+import { checkActionMenu } from './helpers/admin-action-menu.mjs';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -210,7 +211,8 @@ test(
           for (const resource of admin.resources)
             assert.equal(
               resource.decorate().actions.list.action.component === 'SpliceResourceList',
-              configs.some((c) => c.model.name === resource.id()),
+              ['ValidationJob', 'ValidationJobConstraint', 'SearchAlias'].includes(resource.id()) ||
+                configs.some((c) => c.model.name === resource.id()),
             );
           for (const config of configs) {
             const resourceId = config.model.name,
@@ -364,6 +366,16 @@ test(
             },
           });
         if (process.env.ADMIN_LIST_SCROLL_ONLY) continue;
+        await t.test(
+          `${config.name}: shared top-layer menu escapes clipping and opens upward without layout shifts`,
+          async () => {
+            for (const width of [1440, 390, 320]) {
+              await page.setViewport({ width, height: 650 });
+              await open();
+              await checkActionMenu({ page, upward: true });
+            }
+          },
+        );
         await t.test(
           `${config.name}: fields, counts, native name/menu actions, Create and cancellable catalog deletion`,
           async () => {

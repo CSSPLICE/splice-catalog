@@ -186,16 +186,23 @@ test(
       assert.deepEqual(
         Object.keys(admin.componentLoader.getComponents()).sort(),
         [
+          'ActionButton',
+          'SelectedRecords',
           'RecordInList',
           'RecordsTableHeader',
           'SidebarBranding',
           'SidebarFooter',
           'SidebarResourceSection',
+          'SpliceAliasForm',
+          'SpliceAliasShow',
+          'SpliceContentForm',
+          'SpliceContentShow',
           'SpliceDashboard',
           'SpliceListValue',
           'SpliceResourceList',
+          'SpliceValidationShow',
           'TopBar',
-        ],
+        ].sort(),
         'dashboard, shell and shared list components are registered; legacy deletion overrides stay unregistered',
       );
 
@@ -290,9 +297,10 @@ test(
           const { ComponentLoader } = await import('adminjs');
           const copiedLoader = new ComponentLoader();
           for (const [name, path] of Object.entries(admin.componentLoader.getComponents())) {
-            copiedLoader[
-              ['SpliceDashboard', 'SpliceListValue', 'SpliceResourceList'].includes(name) ? 'add' : 'override'
-            ](name, join(destination, `${path.split('/').at(-1)}.jsx`));
+            copiedLoader[name.startsWith('Splice') ? 'add' : 'override'](
+              name,
+              join(destination, `${path.split('/').at(-1)}.jsx`),
+            );
           }
           const bundleDirectory = join(project, '.adminjs');
           await mkdir(bundleDirectory);
@@ -509,6 +517,9 @@ test(
         await page.click('[data-testid="action-show"]');
         await page.waitForFunction(() => location.pathname.endsWith('/records/42/show'));
         await page.waitForSelector('[data-testid="property-show-title"]');
+        await page.waitForFunction(() =>
+          document.querySelector('[data-testid="property-show-title"]')?.textContent.includes('Exercise 042'),
+        );
         assert.match(await page.content(), /Exercise 042/);
         await noNativeDeletionControls();
         await page.click('[data-testid="action-edit"]');
@@ -583,7 +594,7 @@ test(
           await page.waitForSelector('[data-id="1"] input[type="checkbox"]');
           await select(1);
           await page.waitForSelector('caption [data-testid="action-bulkDelete"]');
-          await page.hover('[data-id="1"] [data-testid="actions-dropdown"]');
+          await page.click('[data-id="1"] [data-testid="actions-dropdown"]');
           await page.waitForSelector('[data-id="1"] [data-testid="action-delete"]', { visible: true });
           const actions = admin.findResource('SearchAlias').decorate().actions;
           for (const name of ['list', 'show', 'edit', 'new', 'delete', 'bulkDelete']) {

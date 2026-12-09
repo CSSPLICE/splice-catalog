@@ -105,42 +105,52 @@ test(
       }
       const resource = admin.findResource(resourceId),
         api = new ApiController({ admin });
-      await t.test('only catalogs opt in; native handlers, metadata and authorization remain intact', async () => {
-        assert.equal(admin.resources.length, 10);
-        assert.deepEqual(
-          resource
-            .decorate()
-            .getListProperties()
-            .map((p) => p.name()),
-          ['id', 'title', 'platform_name', 'license'],
-        );
-        for (const candidate of admin.resources) {
-          assert.equal(
-            candidate.decorate().actions.list.action.component === 'SpliceResourceList',
-            ['slc_item_catalog', 'slc_tools_catalog', 'dataset_catalog'].includes(candidate.id()),
+      await t.test(
+        'approved catalogs, validation and aliases opt in; native handlers, metadata and authorization remain intact',
+        async () => {
+          assert.equal(admin.resources.length, 10);
+          assert.deepEqual(
+            resource
+              .decorate()
+              .getListProperties()
+              .map((p) => p.name()),
+            ['id', 'title', 'platform_name', 'license'],
           );
-        }
-        for (const action of ['list', 'show', 'edit', 'new'])
-          assert.equal(resource.decorate().actions[action].action.handler, AdminJS.ACTIONS[action].handler);
-        for (const action of ['delete', 'bulkDelete'])
-          assert.equal(resource.decorate().actions[action].isAccessible({}), false);
-        for (const perPage of [undefined, 10, 25, 50, 100]) {
-          const response = await api.resourceAction(
-            { params: { resourceId, action: 'list' }, query: perPage ? { perPage } : {}, method: 'get' },
+          for (const candidate of admin.resources) {
+            assert.equal(
+              candidate.decorate().actions.list.action.component === 'SpliceResourceList',
+              [
+                'slc_item_catalog',
+                'slc_tools_catalog',
+                'dataset_catalog',
+                'ValidationJob',
+                'ValidationJobConstraint',
+                'SearchAlias',
+              ].includes(candidate.id()),
+            );
+          }
+          for (const action of ['list', 'show', 'edit', 'new'])
+            assert.equal(resource.decorate().actions[action].action.handler, AdminJS.ACTIONS[action].handler);
+          for (const action of ['delete', 'bulkDelete'])
+            assert.equal(resource.decorate().actions[action].isAccessible({}), false);
+          for (const perPage of [undefined, 10, 25, 50, 100]) {
+            const response = await api.resourceAction(
+              { params: { resourceId, action: 'list' }, query: perPage ? { perPage } : {}, method: 'get' },
+              {},
+            );
+            assert.equal(response.meta.perPage, perPage || 25);
+            assert.equal(response.meta.total, 107);
+            assert.equal(response.records.length, perPage || 25);
+            assert.equal(queries.at(-1).take, perPage || 25);
+          }
+          const show = await api.recordAction(
+            { params: { resourceId, recordId: '10001', action: 'show' }, method: 'get' },
             {},
           );
-          assert.equal(response.meta.perPage, perPage || 25);
-          assert.equal(response.meta.total, 107);
-          assert.equal(response.records.length, perPage || 25);
-          assert.equal(queries.at(-1).take, perPage || 25);
-        }
-        const show = await api.recordAction(
-          { params: { resourceId, recordId: '10001', action: 'show' }, method: 'get' },
-          {},
-        );
-        assert.equal(show.record.params.license, license);
-        assert.equal(show.record.params.description, 'Complete authorized description');
-      });
+          assert.equal(show.record.params.license, license);
+          assert.equal(show.record.params.description, 'Complete authorized description');
+        },
+      );
       const entry = join(directory, 'entry.js');
       await writeFile(entry, generateUserComponentEntry(admin, directory));
       componentsBundler.setInputOption('input', entry).setOutputOption('file', join(directory, 'bundle.js'));
@@ -234,7 +244,7 @@ test(
         assert.match(page.url(), /records\/10001\/show/);
         assert.equal(publicQueries.length, publicReads, 'title uses native Show rather than the public route');
         assert.match(
-          await page.$eval('[data-testid="property-show-persistentID"]', (el) => el.textContent),
+          await page.$eval('[data-testid="property-show-persistentID"] a', (el) => el.getAttribute('href')),
           /https:\/\/example.test\/content\/1/,
         );
         await open();

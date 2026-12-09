@@ -827,16 +827,23 @@
   display: none;
 }
 .splice-admin-row-action-links {
-  position: absolute;
-  z-index: 40;
-  right: 0;
-  top: 100%;
+  /* Native popover top layer escapes horizontal table clipping and parent transforms. */
+  position: fixed;
+  inset: auto;
+  margin: 0;
   min-width: 200px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
   padding: 6px;
   background: #fff;
   border: 1px solid #dfe5ed;
   border-radius: 9px;
   box-shadow: 0 4px 16px #1723311a;
+}
+.splice-admin-row-action-links:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .splice-admin-row-action-links :is(a, button) {
   display: flex;
@@ -847,6 +854,8 @@
   border-radius: 5px;
   color: #172331;
   text-align: left;
+  text-decoration: none;
+  flex-shrink: 0;
 }
 .splice-admin-row-action-links button {
   width: 100%;
@@ -1079,4 +1088,807 @@
 }
 .splice-admin-list-table th.splice-admin-list-name-column {
   width: auto;
+}
+
+/* Validation Jobs uses the same list shell; only its field widths and status presentation differ. */
+.splice-admin-job-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.splice-admin-job-summary-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e1e6ee;
+  border-radius: 14px;
+  background: #fff;
+}
+.splice-admin-job-summary-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 500;
+  color: #536071;
+}
+.splice-admin-job-summary-card h2 svg {
+  color: #0d6efd;
+}
+.splice-admin-job-summary-failed h2 svg {
+  color: #c52c3a;
+}
+.splice-admin-job-summary-card p {
+  margin: 0;
+  min-height: 40px;
+  font-size: 32px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.splice-admin-job-count-note,
+.splice-admin-job-complete-note {
+  color: #536071;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.splice-admin-job-count-note {
+  margin: 12px 0 20px;
+}
+.splice-admin-job-complete-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 18px 0 0;
+}
+.splice-admin-job-complete-note svg {
+  flex-shrink: 0;
+  color: #0d6efd;
+}
+.splice-admin-job-date {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.splice-admin-job-date span:last-child {
+  color: #536071;
+  font-size: 12px;
+}
+.splice-admin-job-number {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.splice-admin-job-status {
+  display: inline-block;
+  border-radius: 20px;
+  padding: 3px 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-transform: capitalize;
+}
+.splice-admin-job-status-complete {
+  color: #0d6efd;
+  background: #e7f0ff;
+}
+.splice-admin-job-status-failed {
+  color: #b42332;
+  background: #fff0f1;
+}
+.splice-admin-job-status-processing {
+  color: #835600;
+  background: #fff4d3;
+}
+.splice-admin-job-status-other {
+  color: #536071;
+  background: #f0f2f5;
+  text-transform: none;
+}
+.splice-admin-validation-jobs .splice-admin-list-table table {
+  min-width: 890px;
+}
+.splice-admin-list-table caption {
+  /* Native selection actions must stay inside the horizontal scroll viewport. */
+  position: static;
+  transform: none;
+  caption-side: top;
+}
+.splice-admin-validation-jobs th[data-property-name='catalog_type'] {
+  width: 170px;
+}
+.splice-admin-validation-jobs th[data-property-name='submitted_at'] {
+  width: 150px;
+}
+.splice-admin-validation-jobs th[data-property-name='status'] {
+  width: 130px;
+}
+.splice-admin-validation-jobs th[data-property-name='processed'] {
+  width: 120px;
+}
+.splice-admin-validation-jobs th[data-property-name='saved'],
+.splice-admin-validation-jobs th[data-property-name='updated'] {
+  width: 85px;
+}
+.splice-admin-row-action-links a.splice-admin-native-delete {
+  color: #c52c3a;
+  border-top: 1px solid #e1e6ee;
+  border-radius: 0;
+  margin-top: 5px;
+}
+.splice-admin-row-action-links :is(a, button):focus-visible {
+  outline: 3px solid #0d6efd;
+  outline-offset: -2px;
+}
+.splice-admin-validation-constraints .splice-admin-list-table table {
+  min-width: 1060px;
+}
+.splice-admin-validation-constraints th[data-property-name='id'] {
+  width: 70px;
+}
+.splice-admin-validation-constraints th[data-property-name='persistentID'] {
+  width: 195px;
+}
+.splice-admin-validation-constraints th[data-property-name='property'] {
+  width: 135px;
+}
+.splice-admin-validation-constraints th[data-property-name='job_id'] {
+  width: 145px;
+}
+.splice-admin-constraint-findings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.splice-admin-constraint-findings li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 8px;
+  padding: 4px 0;
+}
+.splice-admin-constraint-findings li + li {
+  border-top: 1px solid #e1e6ee;
+}
+.splice-admin-finding-severity {
+  padding: 2px 7px;
+  border-radius: 12px;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+.splice-admin-finding-error {
+  color: #b42332;
+  background: #fff0f1;
+}
+.splice-admin-finding-warning {
+  color: #835600;
+  background: #fff4d3;
+}
+.splice-admin-finding-notice {
+  color: #0d6efd;
+  background: #e7f0ff;
+}
+.splice-admin-finding-unknown {
+  color: #536071;
+  background: #f0f2f5;
+  text-transform: none;
+}
+.splice-admin-finding-message {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.splice-admin-finding-text {
+  min-width: 0;
+}
+.splice-admin-finding-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.splice-admin-finding-expand {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #0755c9;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.splice-admin-finding-expand:hover {
+  text-decoration: underline;
+}
+.splice-admin-findings-details {
+  line-height: 1.5;
+}
+.splice-admin-catalog-lookup-note {
+  font-size: 13px;
+  color: #536071;
+}
+.splice-admin-constraint-findings small {
+  grid-column: 2;
+  color: #667385;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.splice-admin-constraint-empty {
+  color: #667385;
+}
+.splice-admin-job-filter {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid #cfe0ff;
+  border-radius: 9px;
+  color: #0755c9;
+  background: #edf4ff;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.splice-admin-job-filter svg {
+  flex-shrink: 0;
+}
+.splice-admin-search-aliases .splice-admin-list-table table {
+  min-width: 1060px;
+}
+.splice-admin-search-aliases th[data-property-name='id'] {
+  width: 64px;
+}
+.splice-admin-search-aliases th[data-property-name='term'] {
+  width: 20%;
+}
+.splice-admin-search-aliases th[data-property-name='is_active'] {
+  width: 118px;
+}
+.splice-admin-search-aliases th[data-property-name='created_at'],
+.splice-admin-search-aliases th[data-property-name='updated_at'] {
+  width: 138px;
+}
+.splice-admin-alias-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 20px;
+  padding: 3px 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: #536071;
+  background: #eef1f5;
+}
+.splice-admin-alias-status-active {
+  color: #1a7f45;
+  background: #e5f4eb;
+}
+.splice-admin-alias-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .splice-admin-job-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .splice-admin-job-summary-card {
+    padding: 16px;
+  }
+}
+
+/* Reusable resource cards and confirmations, used by catalog, alias and validation pages. */
+.splice-admin-resource-page {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 0 32px;
+  color: #172331;
+}
+.splice-admin-resource-page *,
+.splice-admin-resource-confirmation * {
+  box-sizing: border-box;
+}
+.splice-admin-resource-page .splice-admin-list-heading {
+  margin-top: 18px;
+}
+.splice-admin-details-card,
+.splice-admin-form-card {
+  background: #fff;
+  border: 1px solid #dce3ee;
+  border-radius: 12px;
+  padding: 28px;
+  box-shadow: 0 1px 3px #17233105;
+}
+.splice-admin-details-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  margin: 0 0 20px;
+  font-weight: 650;
+}
+.splice-admin-details-card dl,
+.splice-admin-confirm-details {
+  margin: 0;
+}
+.splice-admin-details-card dl > div,
+.splice-admin-confirm-details > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 25%) minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  border-bottom: 1px solid #e5eaf2;
+}
+.splice-admin-details-card dl > div:nth-child(odd),
+.splice-admin-confirm-details > div:nth-child(odd) {
+  background: #f7f9fc;
+}
+.splice-admin-details-card dt,
+.splice-admin-confirm-details dt {
+  font-weight: 600;
+}
+.splice-admin-details-card dd,
+.splice-admin-confirm-details dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.splice-admin-details-card .splice-admin-job-date {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.splice-admin-form-card {
+  max-width: 900px;
+}
+.splice-admin-form-card fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.splice-admin-form-field {
+  margin: 0 0 28px;
+}
+.splice-admin-form-field input {
+  border-radius: 7px;
+  min-height: 44px;
+  width: 100%;
+}
+.splice-admin-form-field label {
+  color: #172331;
+  font-weight: 600;
+}
+.splice-admin-field-help {
+  font-size: 13px;
+  color: #586779;
+  margin-top: -18px;
+}
+.splice-admin-form-actions {
+  border-top: 1px solid #e5eaf2;
+  padding-top: 24px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.splice-admin-form-actions button,
+.splice-admin-selection-toolbar button {
+  font: inherit;
+  cursor: pointer;
+  min-height: 44px;
+  border-radius: 7px;
+  border: 1px solid #cbd4e0;
+  background: #fff;
+  padding: 10px 22px;
+  color: #172331;
+  font-weight: 600;
+}
+.splice-admin-form-actions button.splice-admin-primary-button {
+  background: #0d6efd;
+  border-color: #0d6efd;
+  color: white;
+}
+.splice-admin-form-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.splice-admin-form-actions button:focus-visible,
+.splice-admin-selection-toolbar button:focus-visible {
+  outline: 3px solid #0d6efd;
+  outline-offset: 3px;
+}
+.splice-admin-resource-state {
+  padding: 12px;
+  background: #edf4ff;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.splice-admin-resource-state.is-error {
+  color: #a51f2c;
+  background: #fff3f4;
+}
+.splice-admin-selection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+}
+.splice-admin-selection-toolbar button {
+  color: #c52c3a;
+  padding: 6px 12px;
+  min-height: 36px;
+}
+.splice-admin-resource-confirmation {
+  width: min(600px, calc(100vw - 32px));
+}
+.splice-admin-confirm-details,
+.splice-admin-confirm-preview {
+  border: 1px solid #e1e7f0;
+  border-radius: 7px;
+  overflow: auto;
+  font-size: 14px;
+}
+.splice-admin-confirm-details > div {
+  padding: 10px 12px;
+}
+.splice-admin-confirm-preview {
+  max-height: min(340px, 42dvh);
+}
+.splice-admin-confirm-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.splice-admin-confirm-preview th,
+.splice-admin-confirm-preview td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #e5eaf2;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.splice-admin-confirm-preview th {
+  background: #f5f7fb;
+  position: sticky;
+  top: 0;
+  font-weight: 600;
+}
+.splice-admin-confirm-preview th:first-child {
+  width: 20%;
+}
+@media (max-width: 767px) {
+  .splice-admin-details-card,
+  .splice-admin-form-card {
+    padding: 18px;
+  }
+  .splice-admin-details-card dl > div {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 12px;
+  }
+  .splice-admin-form-actions {
+    flex-wrap: wrap;
+  }
+  .splice-admin-confirm-preview th,
+  .splice-admin-confirm-preview td {
+    padding: 8px;
+  }
+}
+.splice-admin-resource-page .splice-admin-list-actions a {
+  background: #fff;
+  color: #0d6efd;
+  border: 1px solid #0d6efd;
+}
+.splice-admin-resource-page .splice-admin-list-actions [data-testid='action-delete'] {
+  border-color: #e1b9bf;
+  color: #c52c3a;
+}
+.splice-admin-details-card .splice-admin-job-date {
+  flex-direction: row;
+}
+.splice-admin-details-card .splice-admin-job-date span:last-child {
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Content record pages reuse the shared resource cards and native AdminJS fields. */
+.splice-content-record-page .splice-admin-resource-page {
+  max-width: 1500px;
+}
+.splice-content-record-page h1 {
+  overflow-wrap: anywhere;
+}
+.splice-content-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.splice-content-details-grid .splice-admin-details-card {
+  min-width: 0;
+  padding: 22px;
+}
+.splice-content-details-grid .splice-admin-details-card h2 {
+  margin-bottom: 14px;
+}
+.splice-content-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.splice-content-details-grid dl > div {
+  grid-template-columns: 140px minmax(0, 1fr);
+  padding: 12px;
+  gap: 16px;
+  min-height: 48px;
+  align-items: start;
+}
+.splice-content-details-grid dt,
+.splice-content-details-grid dd {
+  line-height: 1.5;
+}
+.splice-content-description {
+  padding: 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.splice-content-details-grid dd pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin: 0;
+}
+.splice-content-details-grid dd a {
+  color: #0d6efd;
+  overflow-wrap: anywhere;
+}
+.splice-content-values {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  white-space: normal;
+}
+.splice-content-values li {
+  white-space: pre-wrap;
+}
+.splice-content-record-page .splice-admin-form-card {
+  max-width: none;
+  padding: 0;
+}
+.splice-content-form-section {
+  border-bottom: 1px solid #e5eaf2;
+}
+.splice-content-form-section summary {
+  cursor: pointer;
+  padding: 20px 24px;
+  font-weight: 650;
+  font-size: 18px;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.splice-content-form-section summary::-webkit-details-marker {
+  display: none;
+}
+.splice-content-form-section summary::after {
+  content: '⌄';
+  color: #536071;
+}
+.splice-content-form-section[open] > summary::after {
+  transform: rotate(180deg);
+}
+.splice-content-form-section summary:focus-visible {
+  outline: 3px solid #0d6efd;
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+.splice-content-form-fields {
+  padding: 8px 24px 0;
+}
+.splice-content-form-field {
+  min-width: 0;
+}
+.splice-content-form-field :is(input, textarea) {
+  max-width: 100%;
+  border-radius: 6px;
+  min-height: 44px;
+}
+.splice-content-form-field textarea {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+}
+.splice-content-record-page .splice-admin-form-actions {
+  border-top: 0;
+  padding: 22px 24px;
+}
+.splice-content-record-page .splice-admin-resource-state {
+  margin: 16px 24px;
+}
+@media (max-width: 1100px) {
+  .splice-content-details-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .splice-content-details-grid {
+    gap: 16px;
+  }
+  .splice-content-details-grid .splice-admin-details-card {
+    padding: 16px;
+  }
+  .splice-content-details-grid dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .splice-content-form-section summary {
+    padding: 18px 16px;
+    font-size: 17px;
+  }
+  .splice-content-form-fields {
+    padding: 6px 16px 0;
+  }
+  .splice-content-record-page .splice-admin-form-actions {
+    padding: 18px 16px;
+  }
+  .splice-content-record-page .splice-admin-resource-state {
+    margin: 16px;
+  }
+}
+
+/* Full URL values remain available without making Content Show rows excessively tall. */
+.splice-content-url {
+  min-width: 0;
+  white-space: normal;
+}
+.splice-content-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.splice-content-details-grid .splice-content-url-row > a {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.splice-content-url-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 4px;
+  color: #536071;
+  background: #fff;
+  border: 1px solid #dce3ee;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.splice-content-url-copy:hover {
+  background: #edf4ff;
+  color: #0d6efd;
+}
+.splice-content-url-copy:focus-visible,
+.splice-content-url-full summary:focus-visible {
+  outline: 3px solid #0d6efd;
+  outline-offset: 2px;
+}
+.splice-content-url-full summary {
+  cursor: pointer;
+  width: fit-content;
+  color: #536071;
+  font-size: 12px;
+}
+.splice-content-url-full input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid #cbd4e0;
+  border-radius: 6px;
+  color: #172331;
+  background: #fff;
+  font: inherit;
+}
+.splice-content-url-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.splice-content-url-error {
+  margin: 6px 0 0;
+  color: #a51f2c;
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  .splice-content-url-copy {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.splice-content-details-grid[data-layout='single'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.splice-admin-simple-fields {
+  padding-top: 24px;
+}
+.splice-admin-record-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 20px;
+}
+.splice-admin-record-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #dce3ee;
+  border-radius: 7px;
+  background: #fff;
+  color: #0d6efd;
+}
+.splice-content-details-grid .splice-admin-constraint-findings {
+  white-space: normal;
+}
+
+.splice-content-details-grid .splice-content-url-row.is-complete > a {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.splice-admin-resource-confirmation-wide {
+  width: min(900px, calc(100vw - 32px));
+}
+@media (max-width: 767px) {
+  .splice-admin-confirm-preview-many thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .splice-admin-confirm-preview-many tbody tr {
+    display: block;
+    border-bottom: 2px solid #cbd4e0;
+  }
+  .splice-admin-confirm-preview-many td {
+    display: block;
+  }
+  .splice-admin-confirm-preview-many td::before {
+    content: attr(data-label);
+    display: block;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+}
+
+/* Keep confirmation controls visible even when a stored finding is very long. */
+dialog[open].splice-admin-resource-confirmation {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.splice-admin-resource-confirmation :is(header, footer) {
+  flex-shrink: 0;
+}
+.splice-admin-resource-confirmation .splice-admin-delete-body {
+  min-height: 0;
+  overflow: auto;
 }
