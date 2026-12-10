@@ -73,7 +73,7 @@ test(
           base: '/datasetcatalog',
           count: 54,
           columns: ['id', 'title', 'resource_url', 'rights'],
-          headings: ['#', 'ID', 'Dataset Name', 'Source', 'Rights', 'Action'],
+          headings: ['#', 'ID', 'Title', 'Source', 'Rights', 'Action'],
         },
       ];
       const fixtureNames = {

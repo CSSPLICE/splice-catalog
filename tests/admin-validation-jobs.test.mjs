@@ -453,6 +453,25 @@ test(
             await page.$eval('[data-testid="property-show-url"]', (node) => node.textContent),
             new RegExp(`/review/${id}`),
           );
+          await page.evaluate(() => {
+            window.__copiedJobValues = [];
+            Object.defineProperty(navigator, 'clipboard', {
+              configurable: true,
+              value: {
+                writeText: async (value) => {
+                  window.__copiedJobValues.push(value);
+                },
+              },
+            });
+          });
+          await page.click('[data-property="id"] .splice-content-url-copy');
+          await page.click('[data-property="url"] .splice-content-url-copy');
+          assert.deepEqual(await page.evaluate(() => window.__copiedJobValues), [id, `${base}/review/${id}`]);
+          assert.equal(await page.$eval('[data-property="id"] dt', (node) => node.textContent), 'ID');
+          assert.equal(await page.$eval('[data-property="url"] dt', (node) => node.textContent), 'URL');
+          await Promise.all([page.waitForNavigation(), page.click('[data-property="url"] a')]);
+          assert.equal(new URL(page.url()).pathname, `/review/${id}`);
+          assert.equal(reviews.at(-1), id);
           await open('?sortBy=submitted_at&direction=asc');
           await page.click(`[data-id="${uuid(1)}"] summary`);
           await page.click(`[data-id="${uuid(1)}"] [data-testid="job-findings"]`);
@@ -632,10 +651,11 @@ test(
           await page.click('[data-id="701"] summary');
           await page.click('[data-id="701"] [data-testid="action-show"]');
           await page.waitForSelector('[data-testid="property-show-persistentID"]');
-          assert.ok(
-            (await page.$eval('[data-testid="property-show-persistentID"]', (node) => node.textContent)).includes(
-              reference,
+          assert.equal(
+            await page.$eval('[data-testid="property-show-persistentID"] .splice-content-url a', (node) =>
+              node.getAttribute('href'),
             ),
+            reference,
           );
           assert.ok((await page.$eval('[data-testid="property-show-id"]', (node) => node.textContent)).includes('701'));
         },
@@ -844,10 +864,11 @@ test(
             );
             assert.equal(await page.$('[data-testid="property-show-constraints"] .splice-admin-finding-preview'), null);
             assert.equal(await page.$('[data-testid="property-show-constraints"] .splice-admin-finding-expand'), null);
-            assert.ok(
-              (await page.$eval('[data-testid="property-show-persistentID"]', (node) => node.textContent)).includes(
-                historical[0].persistentID,
+            assert.equal(
+              await page.$eval('[data-testid="property-show-persistentID"] .splice-content-url a', (node) =>
+                node.getAttribute('href'),
               ),
+              historical[0].persistentID,
             );
             const height = await page.$eval('[data-css="app-content"]', (node) => node.scrollHeight);
             await page.setViewport({ width, height: Math.max(height, 1100) });
@@ -857,6 +878,365 @@ test(
             });
           }
           assert.deepEqual(findings, historical, 'presentation never changes original validation data');
+        },
+      );
+      await t.test(
+        'Stored Findings Show cards use actual rules, accurate counts, complete messages and safe copyable URLs',
+        async () => {
+          resetConstraints(1);
+          const row = findings[0],
+            originalRow = structuredClone(findings[0]);
+          const pid = `https://example.test/records/${'complete-persistent-id-'.repeat(22)}?literal=one%20two#original`;
+          row.persistentID = pid;
+          row.property = 'persistentID';
+          const { validate } = await import('class-validator');
+          const originalRepository = slc_item_catalog.getRepository,
+            originalFetch = globalThis.fetch;
+          let duplicate, required, reachable;
+          try {
+            slc_item_catalog.getRepository = () => ({ findOne: async () => ({ persistentID: pid }) });
+            globalThis.fetch = async () => ({ ok: true });
+            const entity = Object.assign(new slc_item_catalog(), {
+              persistentID: pid,
+              catalog_type: 'SLCItem',
+              title: 'Rule fixture',
+              platform_name: 'Fixture',
+              iframe_url: pid,
+              description: 'Actual validator fixture',
+              author: [],
+              institution: [],
+              keywords: [],
+              features: [],
+              programming_language: [],
+              natural_language: [],
+              protocol: [],
+              protocol_url: [],
+            });
+            const validFindings = await validate(entity);
+            const duplicateError = validFindings.find((error) => error.property === 'persistentID');
+            duplicate = {
+              message: duplicateError.constraints.duplicate,
+              severity: duplicateError.contexts.duplicate.severity,
+            };
+            assert.equal(duplicate.message, `existing record with persistentID "${pid}" was updated`);
+            assert.equal(duplicate.severity, 'notice');
+            entity.title = '';
+            globalThis.fetch = async () => ({ ok: false });
+            const invalidFindings = await validate(entity);
+            const requiredError = invalidFindings.find((error) => error.property === 'title');
+            const reachableError = invalidFindings.find((error) => error.property === 'iframe_url');
+            required = {
+              message: requiredError.constraints.isNotEmpty,
+              severity: requiredError.contexts.isNotEmpty.severity,
+            };
+            reachable = {
+              message: reachableError.constraints.reachable,
+              severity: reachableError.contexts.reachable.severity,
+            };
+            assert.equal(required.severity, 'error');
+            assert.equal(reachable.severity, 'warning');
+          } finally {
+            slc_item_catalog.getRepository = originalRepository;
+            globalThis.fetch = originalFetch;
+          }
+          const directory = '/private/tmp/splice-stored-findings-review';
+          await mkdir(directory, { recursive: true });
+          const show = async () => {
+            await page.goto(base + `${constraintPath}/records/701/show`, { waitUntil: 'networkidle0' });
+            await page.waitForSelector('.splice-admin-stored-findings');
+          };
+          const neighboringCards = () =>
+            page.$$eval('[data-section="basic"], [data-section="job"]', (cards) => cards.map((card) => card.outerHTML));
+          const postsBefore = requests.filter((request) => request.method === 'POST').length;
+          const examples = [
+            ['duplicate-update', { duplicate }, '1 stored finding'],
+            ['warning', { reachable }, '1 stored finding'],
+            ['error', { isNotEmpty: required }, '1 stored finding'],
+            [
+              'multiple',
+              {
+                isNotEmpty: required,
+                reachable,
+                duplicate,
+                customRule: { message: 'Unknown rule, preserved verbatim.', severity: 'critical' },
+                incomplete: { severity: 'warning' },
+              },
+              '5 stored findings',
+            ],
+            [
+              'duplicate-no-update',
+              { duplicate: { message: 'This record was already present at submission time.', severity: 'notice' } },
+              '1 stored finding',
+            ],
+            ['empty', {}, '0 stored findings'],
+          ];
+          try {
+            for (const width of [1440, 390, 320]) {
+              await page.setViewport({ width, height: 1100 });
+              row.constraints = { duplicate };
+              await show();
+              const neighbors = await neighboringCards();
+              for (const [name, values, count] of examples) {
+                row.constraints = values;
+                await show();
+                assert.deepEqual(
+                  await neighboringCards(),
+                  neighbors,
+                  'Record Information and Associated Job markup stays unchanged',
+                );
+                assert.equal(
+                  await page.$eval('.splice-admin-stored-findings-count', (node) => node.textContent.trim()),
+                  count,
+                );
+                assert.equal(await page.$('[data-section="findings"] dt'), null);
+                assert.equal(await page.$('[data-section="findings"] dl'), null);
+                assert.equal(
+                  await page.$$eval('.splice-admin-stored-findings li', (nodes) => nodes.length),
+                  Object.keys(values).length,
+                );
+                assert.equal(
+                  await page.$eval('[data-css="app-content"]', (node) => node.scrollWidth > node.clientWidth),
+                  false,
+                );
+                assert.equal(await page.$('.splice-content-url-full'), null);
+                const colors = await page.$$eval(
+                  '.splice-admin-stored-findings .splice-admin-finding-severity',
+                  (nodes) =>
+                    nodes.map((node) => ({
+                      tone:
+                        ['error', 'warning', 'notice'].find((tone) =>
+                          node.classList.contains(`splice-admin-finding-${tone}`),
+                        ) || 'unknown',
+                      color: getComputedStyle(node).color,
+                    })),
+                );
+                for (const badge of colors)
+                  assert.equal(
+                    badge.color,
+                    {
+                      error: 'rgb(180, 35, 50)',
+                      warning: 'rgb(131, 86, 0)',
+                      notice: 'rgb(13, 110, 253)',
+                      unknown: 'rgb(83, 96, 113)',
+                    }[badge.tone],
+                  );
+                if (width !== 320) {
+                  const viewport = page.viewport();
+                  await page.$eval('[data-css="app-content"]', (node) => {
+                    node.scrollTop = 0;
+                  });
+                  const height = await page.$eval('[data-css="app-content"]', (node) => node.scrollHeight);
+                  await page.setViewport({ width, height: Math.min(9000, Math.max(viewport.height, height + 110)) });
+                  await page.screenshot({
+                    path: join(directory, `${name}-${width === 1440 ? 'desktop' : 'mobile'}.png`),
+                    fullPage: true,
+                  });
+                  await page.setViewport(viewport);
+                  await page.waitForSelector('.splice-admin-stored-findings');
+                }
+                if (name === 'duplicate-update') {
+                  assert.equal(
+                    await page.$eval('.splice-admin-stored-finding-heading h3', (node) => node.textContent),
+                    'Existing record updated',
+                  );
+                  assert.equal(
+                    await page.$eval('.splice-admin-stored-finding-summary', (node) => node.textContent),
+                    'A record with the same Persistent ID already existed and was updated.',
+                  );
+                  assert.equal(
+                    await page.$eval('.splice-admin-stored-finding-rule code', (node) => node.textContent),
+                    'duplicate',
+                  );
+                  assert.equal(
+                    await page.$('.splice-admin-stored-finding-identifier'),
+                    null,
+                    'Do not repeat the Record Information Persistent ID',
+                  );
+                  assert.equal(await page.$eval('.splice-admin-stored-finding-original', (node) => node.open), false);
+                  assert.equal(
+                    await page.$eval('[data-section="basic"] [data-property="persistentID"] a', (node) =>
+                      node.getAttribute('href'),
+                    ),
+                    pid,
+                  );
+                  await page.evaluate(() => {
+                    window.__findingCopies = [];
+                    Object.defineProperty(navigator, 'clipboard', {
+                      configurable: true,
+                      value: {
+                        writeText: async (value) => {
+                          window.__findingCopies.push(value);
+                        },
+                      },
+                    });
+                  });
+                  await page.focus('[data-section="basic"] [data-property="persistentID"] .splice-content-url-copy');
+                  await page.keyboard.press('Enter');
+                  assert.deepEqual(await page.evaluate(() => window.__findingCopies), [pid]);
+                  assert.equal(
+                    await page.$eval(
+                      '[data-section="basic"] [data-property="persistentID"] .splice-content-url-status',
+                      (node) => node.textContent,
+                    ),
+                    'Copied',
+                  );
+                  await page.focus('.splice-admin-stored-finding-original summary');
+                  await page.keyboard.press('Enter');
+                  assert.equal(await page.$eval('.splice-admin-stored-finding-original', (node) => node.open), true);
+                  assert.equal(
+                    await page.$eval(
+                      '.splice-admin-stored-finding-original .splice-admin-finding-message',
+                      (node) => node.textContent,
+                    ),
+                    duplicate.message,
+                  );
+                  await page.keyboard.press('Enter');
+                } else if (name === 'warning') {
+                  assert.equal(
+                    await page.$eval('.splice-admin-stored-finding-heading h3', (node) => node.textContent),
+                    'URL reachability',
+                  );
+                  assert.equal(
+                    await page.$eval('.splice-admin-stored-finding-identifier a', (node) => node.getAttribute('href')),
+                    pid,
+                  );
+                  assert.equal(
+                    await page.$eval(
+                      '.splice-admin-stored-finding-original .splice-admin-finding-message',
+                      (node) => node.textContent,
+                    ),
+                    reachable.message,
+                  );
+                } else if (name === 'error') {
+                  assert.equal(
+                    await page.$eval('.splice-admin-finding-message', (node) => node.textContent),
+                    required.message,
+                  );
+                  assert.equal((await page.$('.splice-admin-finding-error')) !== null, true);
+                } else if (name === 'multiple') {
+                  assert.ok(
+                    (
+                      await page.$$eval('.splice-admin-stored-finding-heading h3', (nodes) =>
+                        nodes.map((node) => node.textContent),
+                      )
+                    ).includes('Duplicate record'),
+                  );
+                  assert.ok(
+                    !(
+                      await page.$$eval('.splice-admin-stored-finding-heading h3', (nodes) =>
+                        nodes.map((node) => node.textContent),
+                      )
+                    ).includes('Existing record updated'),
+                  );
+                  assert.equal(
+                    await page.$eval('.splice-admin-finding-unknown', (node) => node.textContent),
+                    'critical',
+                  );
+                  assert.ok(
+                    (await page.$eval('.splice-admin-stored-findings', (node) => node.textContent)).includes(
+                      'Message not recorded',
+                    ),
+                  );
+                } else if (name === 'duplicate-no-update') {
+                  assert.equal(
+                    await page.$eval('.splice-admin-stored-finding-heading h3', (node) => node.textContent),
+                    'Duplicate record',
+                  );
+                  assert.equal(
+                    await page.$eval('.splice-admin-finding-message', (node) => node.textContent),
+                    values.duplicate.message,
+                  );
+                }
+              }
+            }
+            const distinct = pid + '-different-record';
+            row.constraints = {
+              duplicate: { ...duplicate, message: `existing record with persistentID "${distinct}" was updated` },
+            };
+            await show();
+            assert.equal(
+              await page.$eval('.splice-admin-stored-finding-identifier a', (node) => node.getAttribute('href')),
+              distinct,
+            );
+            assert.equal(await page.$eval('.splice-admin-stored-finding-original', (node) => node.open), false);
+            assert.equal(
+              await page.$eval(
+                '.splice-admin-stored-finding-original .splice-admin-finding-message',
+                (node) => node.textContent,
+              ),
+              row.constraints.duplicate.message,
+            );
+            row.constraints = {
+              unknownRule: {
+                message: 'A complete original message without a friendly explanation.',
+                severity: 'warning',
+              },
+            };
+            await show();
+            assert.equal(
+              await page.$eval(
+                '.splice-admin-stored-findings .splice-admin-finding-message',
+                (node) => node.textContent,
+              ),
+              row.constraints.unknownRule.message,
+            );
+            assert.equal(await page.$('.splice-admin-stored-finding-summary'), null);
+            assert.equal(
+              await page.$('.splice-admin-stored-finding-original'),
+              null,
+              'Plain original messages are displayed directly',
+            );
+            const second = 'https://example.test/second?encoded=%22original%22#part';
+            row.constraints = {
+              unknown_rule: {
+                message: `Inspect "${pid}" and "${second}". javascript:alert(1) and https:// must remain text.`,
+                severity: 'custom-' + 'x'.repeat(120),
+              },
+              absent: { message: null },
+            };
+            await show();
+            const message = row.constraints.unknown_rule.message;
+            assert.deepEqual(
+              await page.$$eval('.splice-admin-stored-finding-description a', (nodes) =>
+                nodes.map((node) => node.getAttribute('href')),
+              ),
+              [pid, second],
+            );
+            assert.equal(
+              await page.$eval(
+                '.splice-admin-stored-finding-original .splice-admin-finding-message',
+                (node) => node.textContent,
+              ),
+              message,
+            );
+            assert.equal(
+              await page.$eval('[data-css="app-content"]', (node) => node.scrollWidth > node.clientWidth),
+              false,
+            );
+            assert.ok(
+              (await page.$eval('.splice-admin-stored-findings', (node) => node.textContent)).includes(
+                'Severity not recorded',
+              ),
+            );
+            assert.deepEqual(
+              await page.$$eval('.splice-admin-stored-finding-rule code', (nodes) =>
+                nodes.map((node) => node.textContent),
+              ),
+              ['unknown_rule', 'absent'],
+            );
+            assert.equal(await page.$('.splice-admin-stored-findings a[href^="javascript:"]'), null);
+            assert.equal(await page.$('.splice-admin-stored-findings a[href="https://"]'), null);
+            assert.equal(requests.filter((request) => request.method === 'POST').length, postsBefore);
+            await page.goto(base + `${listPath}/records/${uuid(1)}/show`, { waitUntil: 'networkidle0' });
+            assert.equal(
+              await page.$('.splice-admin-stored-findings'),
+              null,
+              'Validation Jobs never use the redesigned card',
+            );
+          } finally {
+            Object.assign(row, originalRow);
+            await page.setViewport({ width: 1440, height: 1100 });
+          }
         },
       );
       await t.test(

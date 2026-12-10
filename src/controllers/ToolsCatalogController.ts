@@ -76,14 +76,12 @@ export class ToolsCatalogController {
         error instanceof QueryFailedError &&
         ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(error.driverError.code);
       // Do not expose database details, replay a mutation, or claim an uncertain commit.
-      return res
-        .status(conflict ? 409 : 500)
-        .json({
-          success: false,
-          message: conflict
-            ? 'The update encountered a lock conflict. Refresh the record before retrying.'
-            : 'Unable to confirm this tool update. Refresh the record before retrying.',
-        });
+      return res.status(conflict ? 409 : 500).json({
+        success: false,
+        message: conflict
+          ? 'The update encountered a lock conflict. Refresh the record before retrying.'
+          : 'Unable to confirm this tool update. Refresh the record before retrying.',
+      });
     }
   }
 

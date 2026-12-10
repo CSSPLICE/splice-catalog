@@ -7,6 +7,8 @@ import NativeDeletePresentation from './NativeDeletePresentation';
 import { nativeDeletionPresentation } from './nativeDeletionPresentation';
 import ResourceRecordActions from './ResourceRecordActions';
 import ContentRecordValue from './ContentRecordValue';
+import ContentDescription from './ContentDescription';
+import { showPropertyLabel } from './contentProperties';
 
 const icons = {
   basic: 'FileText',
@@ -32,6 +34,7 @@ export default function ResourceShow({
   left,
   right,
   renderValue,
+  renderSection,
   links,
 }) {
   const location = useLocation(),
@@ -53,37 +56,42 @@ export default function ResourceShow({
   }, []);
   const card = (group) => {
     const description = group.id === 'description';
+    const section = renderSection?.(group);
     return (
       <RecordDetailsCard
         key={group.id}
         title={group.title}
         icon={icons[group.id]}
-        details={!description}
+        details={!description && section === undefined}
         data-section={group.id}
       >
-        {group.properties.map((property) =>
-          description ? (
-            <div
-              key={property.propertyPath}
-              className="splice-content-description"
-              data-property={property.propertyPath}
-              data-testid={`property-show-${property.propertyPath}`}
-            >
-              {renderValue ? renderValue(property) : <ContentRecordValue {...{ property, resource, record }} />}
-            </div>
-          ) : (
-            <div
-              key={property.propertyPath}
-              data-property={property.propertyPath}
-              data-testid={`property-show-${property.propertyPath}`}
-            >
-              <dt>{translateProperty(property.label, resource.id)}</dt>
-              <dd>
-                {renderValue ? renderValue(property) : <ContentRecordValue {...{ property, resource, record }} />}
-              </dd>
-            </div>
-          ),
-        )}
+        {section === undefined
+          ? group.properties.map((property) =>
+              description ? (
+                <div
+                  key={property.propertyPath}
+                  className="splice-content-description"
+                  data-property={property.propertyPath}
+                  data-testid={`property-show-${property.propertyPath}`}
+                >
+                  <ContentDescription>
+                    {renderValue ? renderValue(property) : <ContentRecordValue {...{ property, resource, record }} />}
+                  </ContentDescription>
+                </div>
+              ) : (
+                <div
+                  key={property.propertyPath}
+                  data-property={property.propertyPath}
+                  data-testid={`property-show-${property.propertyPath}`}
+                >
+                  <dt>{showPropertyLabel(translateProperty(property.label, resource.id))}</dt>
+                  <dd>
+                    {renderValue ? renderValue(property) : <ContentRecordValue {...{ property, resource, record }} />}
+                  </dd>
+                </div>
+              ),
+            )
+          : section}
       </RecordDetailsCard>
     );
   };

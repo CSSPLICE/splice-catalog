@@ -118,17 +118,33 @@ test(
           assert.equal(admin.findResource(id).decorate().actions.new.isAccessible({}), true);
         }
         assert.equal(admin.options.branding.withMadeWithLove, false);
-        assert.deepEqual(Object.keys(admin.componentLoader.getComponents()).sort(), [
-          'RecordInList',
-          'RecordsTableHeader',
-          'SidebarBranding',
-          'SidebarFooter',
-          'SidebarResourceSection',
-          'SpliceDashboard',
-          'SpliceListValue',
-          'SpliceResourceList',
-          'TopBar',
-        ]);
+        const expectedComponents = {
+          ActionButton: 'NativeActionButton',
+          RecordInList: 'ResourceListRecord',
+          RecordsTableHeader: 'ResourceListTableHeader',
+          SelectedRecords: 'NativeSelectedRecords',
+          SidebarBranding: 'SidebarBranding',
+          SidebarFooter: 'SidebarFooter',
+          SidebarResourceSection: 'SidebarResourceSection',
+          SpliceAliasForm: 'SearchAliasForm',
+          SpliceAliasShow: 'SearchAliasShow',
+          SpliceContentForm: 'ContentForm',
+          SpliceContentShow: 'ContentShow',
+          SpliceDashboard: 'Dashboard',
+          SpliceListValue: 'ResourceListValue',
+          SpliceResourceList: 'ResourceList',
+          SpliceValidationShow: 'ValidationShow',
+          TopBar: 'TopBar',
+        };
+        assert.deepEqual(
+          admin.componentLoader.getComponents(),
+          Object.fromEntries(
+            Object.entries(expectedComponents).map(([id, file]) => [
+              id,
+              join(root, 'src/admin-panel/components', file),
+            ]),
+          ),
+        );
       });
       const entry = join(directory, 'entry.js'),
         bundle = join(directory, 'bundle.js');

@@ -163,19 +163,17 @@ test(
           catalogPath: '/fixture',
         })),
       );
-      await db
-        .getRepository(HistoricalUsage)
-        .save(
-          ['SLC_ITEM', 'TOOL', 'DATASET'].map((catalogType) => ({
-            catalogType,
-            legacyCatalogId: 42,
-            itemPersistentID: catalogType === 'SLC_ITEM' ? slc.persistentID : null,
-            itemTitle: 'Preserved historical title',
-            catalogPath: '/fixture',
-            viewCount: 123,
-            source: 'isolated-fixture',
-          })),
-        );
+      await db.getRepository(HistoricalUsage).save(
+        ['SLC_ITEM', 'TOOL', 'DATASET'].map((catalogType) => ({
+          catalogType,
+          legacyCatalogId: 42,
+          itemPersistentID: catalogType === 'SLC_ITEM' ? slc.persistentID : null,
+          itemTitle: 'Preserved historical title',
+          catalogPath: '/fixture',
+          viewCount: 123,
+          source: 'isolated-fixture',
+        })),
+      );
       await db.getRepository(ValidationResults).save({ user: 'fixture-user', item: slc });
       const ontology = await db
         .getRepository(OntologyClasses)

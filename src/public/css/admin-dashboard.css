@@ -1633,9 +1633,38 @@
 }
 .splice-content-description {
   padding: 0 12px;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.6;
+}
+.splice-content-description-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.splice-content-description-text.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+.splice-content-description-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #0d6efd;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.splice-content-description-toggle:focus-visible {
+  outline: 3px solid #0d6efd;
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .splice-content-details-grid dd pre {
   white-space: pre-wrap;
@@ -1743,8 +1772,10 @@
   }
 }
 
-/* Full URL values remain available without making Content Show rows excessively tall. */
+/* Compact URL links retain original destinations and complete clipboard values. */
 .splice-content-url {
+  /* Contain the absolute live-status span so offscreen URLs cannot extend the document scroll area. */
+  position: relative;
   min-width: 0;
   white-space: normal;
 }
@@ -1754,7 +1785,7 @@
   gap: 8px;
   min-width: 0;
 }
-.splice-content-details-grid .splice-content-url-row > a {
+.splice-content-details-grid .splice-content-url-row > :is(a, .splice-content-copy-value) {
   display: block;
   flex: 1;
   min-width: 0;
@@ -1780,28 +1811,9 @@
   background: #edf4ff;
   color: #0d6efd;
 }
-.splice-content-url-copy:focus-visible,
-.splice-content-url-full summary:focus-visible {
+.splice-content-url-copy:focus-visible {
   outline: 3px solid #0d6efd;
   outline-offset: 2px;
-}
-.splice-content-url-full summary {
-  cursor: pointer;
-  width: fit-content;
-  color: #536071;
-  font-size: 12px;
-}
-.splice-content-url-full input {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  margin-top: 6px;
-  padding: 8px;
-  border: 1px solid #cbd4e0;
-  border-radius: 6px;
-  color: #172331;
-  background: #fff;
-  font: inherit;
 }
 .splice-content-url-status {
   position: absolute;
@@ -1848,11 +1860,6 @@
   white-space: normal;
 }
 
-.splice-content-details-grid .splice-content-url-row.is-complete > a {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .splice-admin-resource-confirmation-wide {
   width: min(900px, calc(100vw - 32px));
 }
@@ -1891,4 +1898,89 @@ dialog[open].splice-admin-resource-confirmation {
 .splice-admin-resource-confirmation .splice-admin-delete-body {
   min-height: 0;
   overflow: auto;
+}
+
+/* Show-only Stored Findings cards reuse the existing severity palette and shared URL controls. */
+.splice-admin-stored-findings {
+  min-width: 0;
+  line-height: 1.5;
+}
+.splice-admin-stored-findings-count {
+  margin: 0 0 16px;
+  color: #536071;
+  font-size: 14px;
+}
+.splice-admin-stored-findings .splice-admin-constraint-findings {
+  display: grid;
+  gap: 12px;
+}
+.splice-admin-stored-findings .splice-admin-constraint-findings > li {
+  display: block;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #dce3ee;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+.splice-admin-stored-finding-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.splice-admin-stored-finding-heading h3 {
+  min-width: 0;
+  margin: 0;
+  color: #172331;
+  font-size: 16px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.splice-admin-stored-finding-heading .splice-admin-finding-severity {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.splice-admin-stored-finding-summary {
+  margin: 0 0 12px;
+}
+.splice-admin-stored-finding-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.splice-admin-stored-finding-description .splice-content-url {
+  margin: 8px 0;
+}
+.splice-admin-stored-finding-identifier > span,
+.splice-admin-stored-finding-rule > span {
+  display: block;
+  margin-bottom: 4px;
+  color: #536071;
+  font-size: 12px;
+  font-weight: 600;
+}
+.splice-admin-stored-finding-rule {
+  margin-top: 16px;
+}
+.splice-admin-stored-finding-rule code {
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.splice-admin-stored-finding-original {
+  margin-top: 12px;
+}
+.splice-admin-stored-finding-original summary {
+  width: fit-content;
+  color: #0d6efd;
+  font-size: 13px;
+  cursor: pointer;
+}
+.splice-admin-stored-finding-original summary:focus-visible {
+  outline: 3px solid #0d6efd;
+  outline-offset: 3px;
+}
+.splice-admin-stored-finding-original .splice-admin-finding-message {
+  margin-top: 8px;
 }

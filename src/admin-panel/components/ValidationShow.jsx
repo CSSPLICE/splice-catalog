@@ -4,8 +4,9 @@ import { Icon } from '@adminjs/design-system';
 import ResourceShow from './ResourceShow';
 import ContentRecordValue from './ContentRecordValue';
 import ContentUrl from './ContentUrl';
+import CopyableValue from './CopyableValue';
 import { httpURL } from './CatalogRecordNavigation';
-import ValidationFindings from './ValidationFindings';
+import StoredFindings from './StoredFindings';
 import { groupProperties } from './contentProperties';
 import { jobRecordLinks, jobCatalogName, jobStatusTone } from './validationJobs';
 import { constraintRecordPresentation, constraintJobLinks } from './validationConstraints';
@@ -27,19 +28,26 @@ export default function ValidationShow(props) {
   const renderValue = (property) => {
     const path = property.propertyPath,
       value = record.params[path];
-    if (!job && path === 'constraints') return <ValidationFindings record={record} where="show" embedded />;
     if (!job && path === 'persistentID')
       return (
         <>
           {reference.href && <Link to={reference.href}>{reference.text}</Link>}
           {httpURL(value) ? (
-            <ContentUrl value={value} label="Original persistent ID" showComplete />
+            <ContentUrl value={value} label="Original persistent ID" />
           ) : (
             <ContentRecordValue {...{ property, resource, record }} />
           )}
         </>
       );
-    if (!job && path === 'job_id' && links) return <Link to={links.show}>{links.id}</Link>;
+    if (!job && path === 'job_id' && links)
+      return (
+        <CopyableValue value={links.id} label="Associated Job ID">
+          <Link to={links.show} title={links.id}>
+            {links.id}
+          </Link>
+        </CopyableValue>
+      );
+    if (job && path === 'id') return <CopyableValue value={String(value ?? record.id)} label="Job ID" />;
     if (job && path === 'catalog_type') return <span>{jobCatalogName(value)}</span>;
     if (job && path === 'status')
       return (
@@ -53,7 +61,7 @@ export default function ValidationShow(props) {
           </p>
         </>
       );
-    if (job && path === 'url') return <a href={links.review}>{links.review}</a>;
+    if (job && path === 'url') return <ContentUrl value={links.review} label="Review URL" relative />;
     return <ContentRecordValue {...{ property, resource, record }} />;
   };
   return (
@@ -70,6 +78,9 @@ export default function ValidationShow(props) {
       left={job ? ['basic', 'additional'] : ['basic', 'job', 'additional']}
       right={job ? ['processing'] : ['findings']}
       renderValue={renderValue}
+      renderSection={
+        job ? undefined : (group) => (group.id === 'findings' ? <StoredFindings record={record} /> : undefined)
+      }
       links={
         job && (
           <nav className="splice-admin-record-links" aria-label="Validation job navigation">

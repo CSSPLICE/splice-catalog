@@ -76,9 +76,9 @@ function validArray(value: unknown, contributors: boolean): boolean {
 function representation(field: Field, current: unknown): 'text' | 'json' | 'locked' {
   const kind = DATASET_EDIT_SCHEMA[field].kind;
   // Imports establish prose fairness scores, but no JSON score schema.
-  if (field === 'fairness_score' && typeof current === 'string' && /^\s*[\[{]/.test(current)) return 'locked';
+  if (field === 'fairness_score' && typeof current === 'string' && /^\s*[[{]/.test(current)) return 'locked';
   if (kind !== 'list' && kind !== 'contributors') return 'text';
-  if (typeof current === 'string' && /^[\s]*[\[{]/.test(current)) {
+  if (typeof current === 'string' && /^[\s]*[[{]/.test(current)) {
     try {
       return validArray(JSON.parse(current), kind === 'contributors') ? 'json' : 'locked';
     } catch {
@@ -192,7 +192,7 @@ export function validateDatasetEdit(payload: Payload, current: dataset_catalog) 
             : 'Enter a JSON array containing only text values.',
         );
       }
-    } else if ((definition.kind === 'list' || field === 'fairness_score') && /^\s*[\[{]/.test(value)) {
+    } else if ((definition.kind === 'list' || field === 'fairness_score') && /^\s*[[{]/.test(value)) {
       fail('Keep this field as literal text. Its existing storage does not establish a JSON structure.');
     } else if (definition.kind === 'date' && value && !validDate(value)) {
       fail('Enter a valid year, year-month, or date (YYYY, YYYY-MM, YYYY-MM-DD).');

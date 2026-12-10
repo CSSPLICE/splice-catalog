@@ -27,6 +27,7 @@ export function setup() {
   });
 
   const componentLoader = new ComponentLoader();
+  // Shared component reuse and integration limits: docs/admin-panel/README.md.
   const dashboard = componentLoader.add('SpliceDashboard', './components/Dashboard');
   const resourceList = componentLoader.add('SpliceResourceList', './components/ResourceList');
   const listValue = componentLoader.add('SpliceListValue', './components/ResourceListValue');
@@ -123,7 +124,7 @@ export function setup() {
             dataset_catalog: {
               properties: {
                 id: 'ID',
-                title: 'Dataset Name',
+                title: 'Title',
                 dataset_name: 'Dataset Name',
                 resource_url: 'Source',
                 rights: 'Rights',

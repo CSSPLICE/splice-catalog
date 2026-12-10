@@ -275,11 +275,17 @@ document.addEventListener('DOMContentLoaded', () => {
           : allRows().flatMap((row) => [...row.querySelectorAll('.catalog-select-record')]);
       inputs.forEach((row) => {
         const id = numericId(row.dataset.recordId);
-        if (id !== null) input.checked ? selected.add(id) : selected.delete(id);
+        if (id !== null) {
+          if (input.checked) selected.add(id);
+          else selected.delete(id);
+        }
       });
     } else {
       const id = numericId(input.dataset.recordId);
-      if (id !== null) input.checked ? selected.add(id) : selected.delete(id);
+      if (id !== null) {
+        if (input.checked) selected.add(id);
+        else selected.delete(id);
+      }
     }
     sync();
   });

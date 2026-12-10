@@ -155,3 +155,8 @@ export function contentPropertyValue(params, path) {
     });
   return value;
 }
+
+/** Normalize acronym casing only in redesigned Show labels, after resource translations. */
+export function showPropertyLabel(label) {
+  return label.replace(/\b(id|url|uuid|uri|doi)\b/gi, (token) => token.toUpperCase());
+}

@@ -1,3 +1,4 @@
+import { checkAdminShowScroll, scrollGeometry } from './helpers/admin-show-scroll.mjs';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -11,10 +12,12 @@ import {
   contentPropertyGroups,
   contentPropertyValue,
   propertyHasError,
+  showPropertyLabel,
 } from '../src/admin-panel/components/contentProperties.js';
 
 const integration = process.env.CONTENT_PAGES_TEST_MYSQL === 'disposable';
-const artifact = `/private/tmp/splice-content-pages/${integration ? 'mysql' : 'fixture'}`;
+const artifact =
+  process.env.ADMIN_CONTENT_ARTIFACT_DIR || `/private/tmp/splice-content-pages/${integration ? 'mysql' : 'fixture'}`;
 const resourceId = 'slc_item_catalog';
 const resourcePath = `/admin/resources/${resourceId}`;
 const fields = [
@@ -86,6 +89,8 @@ test('Content grouping keeps every supplied property once; nested errors and com
     '{"a":["one","two"],"__proto__":{"literal":"safe"}}',
   );
   assert.equal({}.literal, undefined);
+  assert.equal(showPropertyLabel('Job Id / Review Url / UUID'), 'Job ID / Review URL / UUID');
+  assert.equal(showPropertyLabel('Dataset Name'), 'Dataset Name');
 });
 
 test(
@@ -271,6 +276,7 @@ test(
       buildAssets({ admin, router, assets: Router.assets, routes: Router.routes });
       buildRoutes({ admin, router, routes: Router.routes });
       app.use('/admin', router);
+      app.get('/fixture/url-navigation', (req, res) => res.send('Original URL destination'));
       app.use((error, req, res, next) =>
         res.status(error.statusCode || 500).json({ message: 'Disposable fixture failure' }),
       );
@@ -460,20 +466,16 @@ test(
             });
             for (const button of await page.$$('.splice-content-url-copy')) await button.click();
             assert.deepEqual((await page.evaluate(() => window.__copiedUrls)).sort(), [...expected].sort());
-            await page.click('[data-property="persistentID"] .splice-content-url-full summary');
-            assert.equal(
-              await page.$eval('[data-property="persistentID"] input', (node) => node.value),
-              values.persistentID,
+            assert.equal(await page.$('.splice-content-url-full'), null);
+            assert.equal(await page.$('.splice-content-url input'), null);
+            assert.ok(
+              (
+                await page.$eval(
+                  '[data-property="persistentID"] .splice-content-url-status',
+                  (node) => node.textContent,
+                )
+              ).includes('Copied'),
             );
-            await page.focus('[data-property="persistentID"] input');
-            assert.equal(
-              await page.$eval(
-                '[data-property="persistentID"] input',
-                (node) => node.selectionEnd - node.selectionStart,
-              ),
-              values.persistentID.length,
-            );
-            await page.click('[data-property="persistentID"] .splice-content-url-full summary');
             await page.evaluate(() => {
               Object.defineProperty(navigator, 'clipboard', {
                 configurable: true,
@@ -512,6 +514,402 @@ test(
           await page.setViewport({ width: 1440, height: 1100 });
           await open(`${resourcePath}/records/41/show`);
           await page.waitForSelector('[data-layout="columns"]');
+        },
+      );
+      await t.test(
+        'Shared descriptions and compact URLs across Content, Tools, Dataset and Validation; resizing, keyboard, safe navigation and original values',
+        { skip: integration },
+        async () => {
+          const { slc_tools_catalog: tools } = await import('../src/db/entities/SLCToolsCatalog.ts');
+          const { dataset_catalog: datasets } = await import('../src/db/entities/DatasetCatalog.ts');
+          const { ValidationJobConstraint: constraints } = await import(
+            '../src/db/entities/ValidationJobConstraint.ts'
+          );
+          const { ValidationJob: jobs } = await import('../src/db/entities/ValidationJob.ts');
+          const contentRow = rows.find((row) => row.id === 41),
+            original = structuredClone(contentRow);
+          const paragraph =
+            'Learning through interactive exercises gives students room to explore, compare ideas, and build confidence. ';
+          const description = paragraph.repeat(7) + '\n\n' + 'A second intentional paragraph. ' + paragraph.repeat(5);
+          const destination = `${base}/fixture/url-navigation?original=${'complete-value-'.repeat(12)}#retained-fragment`;
+          const tool = {
+            id: 51,
+            catalog_type: 'SLCToolsCatalog',
+            platform_name: 'Learning Tool',
+            description,
+            url: destination,
+            license: `https://example.test/license/${'full-value-'.repeat(20)}`,
+          };
+          const dataset = {
+            id: 61,
+            title: 'Learning Research Dataset',
+            dataset_name: 'Original Dataset Name',
+            description,
+            resource_url: destination,
+            rights: `https://example.test/rights/${'full-value-'.repeat(20)}`,
+            related_publication_url: `https://example.test/publication/${'full-value-'.repeat(20)}`,
+          };
+          const jobId = 'fc4f23b9-8139-44d0-a765-8fdd9eb360c5';
+          const finding = {
+            id: 81,
+            persistentID: destination,
+            property: 'title',
+            job_id: jobId,
+            constraints: { required: { message: description, severity: 'error' } },
+          };
+          const job = {
+            id: jobId,
+            submitted_at: '2026-12-09T15:00:00Z',
+            status: 'complete',
+            total: 1,
+            processed: 1,
+            saved: 0,
+            updated: 0,
+          };
+          const restores = [];
+          for (const [entity, data] of [
+            [tools, tool],
+            [datasets, dataset],
+            [constraints, finding],
+            [jobs, job],
+          ]) {
+            for (const method of ['findOneBy', 'findBy']) {
+              const previous = entity[method];
+              restores.push(() => {
+                entity[method] = previous;
+              });
+              entity[method] = async () =>
+                method === 'findBy' ? [Object.assign(new entity(), data)] : Object.assign(new entity(), data);
+            }
+          }
+          const beforeWrites = writes.length;
+          // Capture this interaction fixture without changing viewport geometry or remounting responsive cards.
+          const capture = (name) => page.screenshot({ path: join(artifact, name), fullPage: true });
+          const textSelector = '.splice-content-description-text',
+            toggle = '.splice-content-description-toggle';
+          const measure = () =>
+            page.$eval(textSelector, (n) => ({
+              height: n.clientHeight,
+              full: n.scrollHeight,
+              line: parseFloat(getComputedStyle(n).lineHeight),
+              text: n.textContent,
+              whitespace: getComputedStyle(n).whiteSpace,
+            }));
+          try {
+            Object.assign(contentRow, { description, iframe_url: destination });
+            for (const [id, recordId, data] of [
+              [resourceId, 41, contentRow],
+              ['slc_tools_catalog', 51, tool],
+              ['dataset_catalog', 61, dataset],
+            ]) {
+              const show = `/admin/resources/${id}/records/${recordId}/show`;
+              for (const width of [1440, 390]) {
+                await page.setViewport({ width, height: 1100 });
+                await open(show);
+                await page.waitForSelector(`${toggle}[aria-expanded="false"]`);
+                if (id === 'dataset_catalog') {
+                  // Restore the previous positioning in this isolated fixture to demonstrate the actual cause.
+                  const legacy = await page.addStyleTag({
+                    content: '.splice-content-url { position: static !important; }',
+                  });
+                  const broken = await page.evaluate(scrollGeometry);
+                  assert.ok(
+                    broken.documentHeight > broken.viewport + 1,
+                    'Uncontained live feedback reproduces document overflow',
+                  );
+                  assert.ok(
+                    broken.status.some((status) => !status.positionedLocally && status.bottom > broken.viewport),
+                  );
+                  await page.evaluate(() => {
+                    document.querySelector('[data-css="app-content"]').scrollTop = 1e7;
+                    window.scrollTo(0, 1e7);
+                  });
+                  await page.screenshot({ path: join(artifact, `dataset-before-${width}.png`), fullPage: true });
+                  await legacy.evaluate((node) => node.remove());
+                  await page.waitForFunction(() => document.scrollingElement.scrollHeight <= innerHeight + 1);
+                  const fixed = await checkAdminShowScroll(page);
+                  await writeFile(
+                    join(artifact, `dataset-scroll-${width}.json`),
+                    JSON.stringify({ broken, fixed }, null, 2),
+                  );
+                  await page.evaluate(() => {
+                    document.querySelector('[data-css="app-content"]').scrollTop = 1e7;
+                  });
+                  await page.screenshot({ path: join(artifact, `dataset-after-bottom-${width}.png`), fullPage: true });
+                  await page.evaluate(() => {
+                    document.querySelector('[data-css="app-content"]').scrollTop = 0;
+                  });
+                } else await checkAdminShowScroll(page);
+                const collapsed = await measure();
+                const collapsedScrollHeight = await page.$eval('[data-css="app-content"]', (node) => node.scrollHeight);
+                assert.ok(collapsed.height <= collapsed.line * 4 + 1);
+                assert.ok(collapsed.full > collapsed.height);
+                assert.equal(collapsed.text, description, 'Original paragraphs are intact in the rendered text');
+                assert.equal(collapsed.whitespace, 'pre-line');
+                assert.equal(await page.$('.splice-content-url-full'), null);
+                assert.ok(
+                  await page.$$eval('.splice-content-url-row > a', (nodes) =>
+                    nodes.every(
+                      (n) =>
+                        getComputedStyle(n).whiteSpace === 'nowrap' &&
+                        getComputedStyle(n).textOverflow === 'ellipsis' &&
+                        n.title === n.getAttribute('href'),
+                    ),
+                  ),
+                );
+                assert.ok(
+                  await page.$$eval('.splice-content-url-row > a', (nodes) =>
+                    nodes.some((n) => n.clientWidth < n.scrollWidth),
+                  ),
+                );
+                assert.equal(await page.$eval('[data-css="app-content"]', (n) => n.scrollWidth > n.clientWidth), false);
+                assert.equal(await page.$eval(toggle, (n) => n.textContent.trim()), 'See more');
+                assert.equal(
+                  await page.$eval(toggle, (n) => n.getAttribute('aria-controls')),
+                  await page.$eval(textSelector, (n) => n.id),
+                );
+                if (id === 'dataset_catalog') {
+                  assert.equal(await page.$eval('[data-property="title"] dt', (n) => n.textContent), 'Title');
+                  assert.equal(
+                    await page.$eval('[data-property="dataset_name"] dt', (n) => n.textContent),
+                    'Dataset Name',
+                  );
+                  assert.equal(await page.$eval('[data-property="title"] dd', (n) => n.textContent), dataset.title);
+                  assert.equal(
+                    await page.$eval('[data-property="dataset_name"] dd', (n) => n.textContent),
+                    dataset.dataset_name,
+                  );
+                }
+                await capture(`${id}-refined-${width === 1440 ? 'desktop' : 'mobile'}-collapsed.png`);
+                await page.focus(toggle);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector(`${toggle}[aria-expanded="true"]`);
+                assert.equal(await page.$eval(toggle, (n) => n.textContent.trim()), 'See less');
+                const expanded = await measure();
+                await checkAdminShowScroll(page);
+                assert.ok(expanded.height > collapsed.height);
+                assert.ok(Math.abs(expanded.full - expanded.height) <= 1);
+                await capture(`${id}-refined-${width === 1440 ? 'desktop' : 'mobile'}-expanded.png`);
+                await page.focus(toggle);
+                await page.keyboard.press('Space');
+                await page.waitForSelector(`${toggle}[aria-expanded="false"]`);
+                await checkAdminShowScroll(page);
+                assert.ok(
+                  Math.abs(
+                    (await page.$eval('[data-css="app-content"]', (node) => node.scrollHeight)) - collapsedScrollHeight,
+                  ) <= 1,
+                  'Collapse restores the natural content height',
+                );
+                for (const short of ['A short description.', 'One\nTwo\nThree\nFour', '']) {
+                  data.description = short;
+                  await open(show);
+                  await page.waitForSelector(textSelector);
+                  assert.equal(await page.$(toggle), null, `No control for ${JSON.stringify(short)}`);
+                  assert.ok((await measure()).height <= (await measure()).line * 4 + 1);
+                }
+                data.description = description;
+              }
+              // Detect new overflow when a short, naturally wrapped paragraph becomes narrow.
+              data.description = 'Natural wrapping follows the available card width. '.repeat(5);
+              await page.setViewport({ width: 1000, height: 1100 });
+              await open(show);
+              await page.waitForSelector(textSelector);
+              assert.equal(await page.$(toggle), null);
+              await page.setViewport({ width: 390, height: 1100 });
+              await page.waitForSelector(toggle);
+              await page.click(toggle);
+              await page.setViewport({ width: 1000, height: 1100 });
+              await page.waitForFunction(() => !document.querySelector('.splice-content-description-toggle'));
+              data.description = description;
+            }
+            await page.setViewport({ width: 1440, height: 1100 });
+            await open('/admin/resources/ValidationJobConstraint/records/81/show');
+            await page.waitForSelector('.splice-admin-finding-message');
+            assert.equal(await page.$eval('.splice-admin-finding-message', (n) => n.textContent), description);
+            assert.equal(await page.$('.splice-admin-finding-preview'), null);
+            assert.equal(await page.$(toggle), null, 'Findings never acquire description truncation');
+            assert.equal(await page.$('.splice-content-url-full'), null);
+            assert.equal(await page.$eval('.splice-content-url a', (n) => n.getAttribute('href')), destination);
+            assert.equal(await page.$eval('.splice-content-url a', (n) => getComputedStyle(n).whiteSpace), 'nowrap');
+            await capture('Validation-refined-desktop.png');
+            await page.setViewport({ width: 390, height: 1100 });
+            await capture('Validation-refined-mobile.png');
+            await open(`${resourcePath}/records/41/show`);
+            await page.evaluate(() => {
+              window.__originalCopies = [];
+              Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: {
+                  writeText: async (value) => {
+                    window.__originalCopies.push(value);
+                  },
+                },
+              });
+            });
+            await page.click('[data-property="iframe_url"] .splice-content-url-copy');
+            assert.deepEqual(await page.evaluate(() => window.__originalCopies), [destination]);
+            const popupReady = browser.waitForTarget(
+              (target) => target.type() === 'page' && target.url() === destination,
+            );
+            await page.click('[data-property="iframe_url"] .splice-content-url a');
+            const popup = await (await popupReady).page();
+            await popup.waitForFunction(() => document.body.textContent.includes('Original URL destination'));
+            assert.equal(popup.url(), destination);
+            assert.equal(await popup.evaluate(() => window.opener), null);
+            await popup.close();
+            for (const unsafe of ['javascript:alert(1)', 'data:text/html,unsafe', 'https://']) {
+              contentRow.iframe_url = unsafe;
+              await open(`${resourcePath}/records/41/show`);
+              assert.equal(await page.$('[data-property="iframe_url"] a'), null);
+              assert.equal(await page.$eval('[data-property="iframe_url"] dd', (n) => n.textContent), unsafe);
+            }
+            const stubClipboard = () =>
+              page.evaluate(() => {
+                window.__copiedIdentifiers = [];
+                Object.defineProperty(navigator, 'clipboard', {
+                  configurable: true,
+                  value: {
+                    writeText: async (value) => {
+                      window.__copiedIdentifiers.push(value);
+                    },
+                  },
+                });
+              });
+            const expectCopy = async (path, expected) => {
+              const button = `[data-property="${path}"] .splice-content-url-copy`;
+              await page.focus(button);
+              await page.keyboard.press('Enter');
+              await page.waitForFunction(
+                (selector) => document.querySelector(selector)?.title === 'Copied',
+                {},
+                button,
+              );
+              assert.equal((await page.evaluate(() => window.__copiedIdentifiers)).at(-1), expected);
+              assert.equal(
+                await page.$eval(`[data-property="${path}"] .splice-content-url-status`, (node) => node.textContent),
+                'Copied',
+              );
+            };
+            for (const width of [1440, 390]) {
+              await page.setViewport({ width, height: 1100 });
+              await open(`/admin/resources/ValidationJob/records/${jobId}/show`);
+              await page.waitForSelector('[data-property="id"] .splice-content-url-copy');
+              await stubClipboard();
+              await checkAdminShowScroll(page);
+              assert.equal(await page.$eval('[data-property="id"] dt', (node) => node.textContent), 'ID');
+              assert.equal(await page.$eval('[data-property="url"] dt', (node) => node.textContent), 'URL');
+              const reviewPath = `/review/${jobId}`;
+              assert.equal(
+                await page.$eval('[data-property="url"] a', (node) => node.getAttribute('href')),
+                reviewPath,
+              );
+              assert.equal(await page.$eval('[data-property="url"] a', (node) => node.target), '');
+              await expectCopy('id', jobId);
+              await expectCopy('url', new URL(reviewPath, base).href);
+              assert.equal(await page.$('[data-property="total"] .splice-content-url-copy'), null);
+              assert.equal(await page.$('[data-property="status"] .splice-content-url-copy'), null);
+              assert.equal(await page.$('.splice-content-url-full'), null);
+              assert.equal(
+                await page.$eval('[data-css="app-content"]', (node) => node.scrollWidth > node.clientWidth),
+                false,
+              );
+              await capture(`ValidationJob-copy-${width === 1440 ? 'desktop' : 'mobile'}.png`);
+              await open('/admin/resources/ValidationJobConstraint/records/81/show');
+              await stubClipboard();
+              await expectCopy('job_id', jobId);
+              await checkAdminShowScroll(page);
+              assert.equal(
+                await page.$eval('[data-property="job_id"] a', (node) => node.getAttribute('href')),
+                `/admin/resources/ValidationJob/records/${jobId}/show`,
+              );
+              assert.equal(await page.$('[data-property="id"] .splice-content-url-copy'), null);
+              assert.equal(await page.$('[data-property="property"] .splice-content-url-copy'), null);
+              await capture(`ValidationConstraint-copy-${width === 1440 ? 'desktop' : 'mobile'}.png`);
+              await page.click('[data-property="job_id"] a');
+              await page.waitForFunction(
+                (expected) => location.pathname === expected,
+                {},
+                `/admin/resources/ValidationJob/records/${jobId}/show`,
+              );
+              await page.waitForSelector('[data-property="id"] .splice-content-url-copy');
+            }
+            for (const [id, recordId] of [
+              [resourceId, 41],
+              ['slc_tools_catalog', 51],
+              ['dataset_catalog', 61],
+            ]) {
+              for (const width of [1440, 390]) {
+                await page.setViewport({ width, height: 900 });
+                for (const action of ['edit', 'new']) {
+                  const path =
+                    action === 'new'
+                      ? `/admin/resources/${id}/actions/new`
+                      : `/admin/resources/${id}/records/${recordId}/edit`;
+                  await open(path);
+                  await page.waitForSelector('form.splice-admin-form-card');
+                  await page.$$eval('form.splice-admin-form-card details', (nodes) =>
+                    nodes.forEach((node) => {
+                      node.open = true;
+                    }),
+                  );
+                  const geometry = await checkAdminShowScroll(page);
+                  await writeFile(
+                    join(artifact, `${id}-${action}-scroll-${width}.json`),
+                    JSON.stringify(geometry, null, 2),
+                  );
+                }
+              }
+            }
+            const rawIdentifier = 'urn:splice:original-record:' + 'complete-identifier-'.repeat(15);
+            contentRow.persistentID = rawIdentifier;
+            await open(`${resourcePath}/records/41/show`);
+            await stubClipboard();
+            await expectCopy('persistentID', rawIdentifier);
+            assert.equal(await page.$('[data-property="persistentID"] a'), null);
+            assert.equal(await page.$('[data-property="id"] .splice-content-url-copy'), null);
+            finding.persistentID = rawIdentifier;
+            await open('/admin/resources/ValidationJobConstraint/records/81/show');
+            await stubClipboard();
+            await expectCopy('persistentID', rawIdentifier);
+            assert.equal(await page.$('[data-property="persistentID"] a'), null);
+            dataset.name_identifier = 'doi:10.1234/' + 'complete-research-identifier-'.repeat(12);
+            await open('/admin/resources/dataset_catalog/records/61/show');
+            await stubClipboard();
+            await expectCopy('name_identifier', dataset.name_identifier);
+            assert.equal(await page.$('[data-property="title"] .splice-content-url-copy'), null);
+            assert.equal(await page.$('[data-property="dataset_name"] .splice-content-url-copy'), null);
+            assert.equal(
+              await page.$eval('[data-property="resource_url_type"] dt', (node) => node.textContent),
+              'Resource URL Type',
+            );
+            // Clipboard failure leaves the ID and its navigation intact, with the same shared feedback.
+            await page.evaluate(() =>
+              Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: {
+                  writeText: async () => {
+                    throw new Error('Fixture clipboard denied');
+                  },
+                },
+              }),
+            );
+            await page.click('[data-property="name_identifier"] .splice-content-url-copy');
+            await page.waitForSelector('[data-property="name_identifier"] .splice-content-url-error');
+            assert.equal(
+              await page.$eval(
+                '[data-property="name_identifier"] .splice-content-copy-value',
+                (node) => node.textContent,
+              ),
+              dataset.name_identifier,
+            );
+            assert.equal(writes.length, beforeWrites, 'Display interactions perform no mutations');
+          } finally {
+            Object.assign(contentRow, original);
+            restores.reverse().forEach((restore) => restore());
+            await page.setViewport({ width: 1440, height: 1100 });
+            await open(`${resourcePath}/records/41/show`);
+            await page.waitForSelector('[data-property="title"]');
+          }
         },
       );
       await t.test(

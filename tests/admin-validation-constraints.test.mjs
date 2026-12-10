@@ -8,6 +8,10 @@ import {
   propertyLabel,
   storedText,
 } from '../src/admin-panel/components/validationConstraints.js';
+import {
+  findingMessageParts,
+  storedFindingPresentation,
+} from '../src/admin-panel/components/storedFindingPresentation.js';
 
 test('constraint findings retain every stored message and severity, including unknown and legacy values', () => {
   const raw = {
@@ -104,4 +108,129 @@ test('record presentation accepts only exact verified Content references, never 
   const dash = constraintFindings({ literal: { message: '—', severity: '—' } })[0];
   assert.equal(dash.messageMissing, false);
   assert.equal(dash.severityMissing, false);
+});
+
+test('update heading requires the exact stored duplicate notice, property, and original identifier', () => {
+  const id = 'https://example.test/record?literal=%22value%22#original';
+  const record = { params: { property: 'persistentID', persistentID: id } };
+  const notice = constraintFindings({
+    duplicate: { message: `existing record with persistentID "${id}" was updated`, severity: 'notice' },
+  })[0];
+  assert.deepEqual(storedFindingPresentation(notice, record), {
+    heading: 'Existing record updated',
+    summary: 'A record with the same Persistent ID already existed and was updated.',
+    persistentID: id,
+  });
+  for (const value of [
+    { ...notice, severity: 'warning' },
+    { ...notice, severity: 'error' },
+    { ...notice, severity: 'critical' },
+    { ...notice, message: 'A duplicate record already exists.' },
+    { ...notice, message: notice.message + ' but the save failed' },
+    { ...notice, message: 'This record was not updated.' },
+  ])
+    assert.equal(storedFindingPresentation(value, record).heading, 'Duplicate record');
+  assert.equal(
+    storedFindingPresentation(notice, { params: { ...record.params, property: 'title' } }).heading,
+    'Duplicate record',
+  );
+  assert.equal(
+    storedFindingPresentation(notice, { params: { ...record.params, persistentID: id + '/different' } }).heading,
+    'Duplicate record',
+  );
+  assert.equal(storedFindingPresentation(notice, record, [notice, { severity: 'error' }]).heading, 'Duplicate record');
+});
+
+test('known rule headings stay neutral and unknown names never receive invented explanations', () => {
+  const headings = {
+    isNotEmpty: 'Required value',
+    isString: 'Text value expected',
+    isArray: 'List value expected',
+    isUrl: 'URL format',
+    reachable: 'URL reachability',
+  };
+  for (const [key, heading] of Object.entries(headings)) {
+    const finding = constraintFindings({ [key]: { message: 'Actual stored message', severity: 'warning' } })[0];
+    assert.deepEqual(storedFindingPresentation(finding, { params: {} }), { heading });
+    assert.equal(finding.message, 'Actual stored message');
+  }
+  for (const key of ['customCheck', '__proto__', 'constructor', ''])
+    assert.deepEqual(storedFindingPresentation({ key, severity: 'notice', message: 'Original' }, { params: {} }), {
+      heading: 'Validation finding',
+    });
+});
+
+test('URL candidates retain complete bytes and original message text without stripping ambiguous punctuation', () => {
+  const first = 'https://example.test/path?a=1%20two&b=2#fragment',
+    second = 'https://example.test/(literal).';
+  const message = `Read "${first}" and '${second}' for the stored details.`;
+  const parts = findingMessageParts(message);
+  assert.equal(parts.map((part) => part.text).join(''), message);
+  assert.deepEqual(
+    parts.filter((part) => part.candidateURL).map((part) => part.text),
+    [first, second],
+  );
+  for (const message of [
+    'Plain text',
+    'javascript:alert(1)',
+    'See https://example.test/ambiguous.',
+    '<script>stored markup</script>',
+  ]) {
+    assert.equal(
+      findingMessageParts(message)
+        .map((part) => part.text)
+        .join(''),
+      message,
+    );
+    assert.equal(
+      findingMessageParts(message).some((part) => part.candidateURL),
+      false,
+    );
+  }
+  assert.equal(
+    findingMessageParts(`url ${first} for field iframe_url could not be reached`).filter((part) => part.candidateURL)[0]
+      .text,
+    first,
+  );
+});
+
+test('recognized unreachable messages use only their stored outcome; conflicting errors never become update summaries', () => {
+  const url = 'https://example.test/long?complete=value#original';
+  const warning = constraintFindings({
+    reachable: { message: `url ${url} for field iframe_url could not be reached`, severity: 'warning' },
+  })[0];
+  assert.deepEqual(storedFindingPresentation(warning, { params: {} }), {
+    heading: 'URL reachability',
+    summary: 'The stored URL could not be reached.',
+    url,
+  });
+  for (const message of [
+    'URL could not be reached for an unknown reason',
+    `url ${url} for field iframe_url could not be reached but later succeeded`,
+  ])
+    assert.deepEqual(storedFindingPresentation({ ...warning, message }, { params: {} }), {
+      heading: 'URL reachability',
+    });
+  const record = { params: { property: 'persistentID', persistentID: url } };
+  const duplicate = constraintFindings({
+    duplicate: { message: `existing record with persistentID "${url}" was updated`, severity: 'notice' },
+  })[0];
+  const neutral = storedFindingPresentation(duplicate, record, [duplicate, { severity: 'error' }]);
+  assert.equal(neutral.heading, 'Duplicate record');
+  assert.ok(!neutral.summary.includes('updated'));
+  assert.equal(duplicate.message, `existing record with persistentID "${url}" was updated`);
+});
+
+test('different stored Persistent IDs remain explicit references without claiming this record was updated', () => {
+  const own = 'https://example.test/own',
+    other = own + '/';
+  const record = { params: { property: 'persistentID', persistentID: own } };
+  const finding = constraintFindings({
+    duplicate: { message: `existing record with persistentID "${other}" was updated`, severity: 'notice' },
+  })[0];
+  const presentation = storedFindingPresentation(finding, record);
+  assert.equal(presentation.persistentID, other, 'Do not normalize distinct stored values into one ID');
+  assert.equal(presentation.heading, 'Duplicate record');
+  assert.ok(presentation.summary.includes('different Persistent ID'));
+  assert.equal(finding.message, `existing record with persistentID "${other}" was updated`);
 });

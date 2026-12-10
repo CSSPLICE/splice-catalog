@@ -259,7 +259,6 @@ document.addEventListener('DOMContentLoaded', function () {
   window.addEventListener('resize', positionFilterDrawer);
   const tableBody = document.querySelector('.table-group-divider');
   const rowActionsTemplate = document.getElementById('catalogRowActionsTemplate');
-  const paginationContainer = document.querySelector('.pagination');
   const deleteModalElement = document.getElementById('catalogDeleteModal');
   const deleteModal = deleteModalElement && window.bootstrap ? new bootstrap.Modal(deleteModalElement) : null;
   const deleteConfirmButton = document.getElementById('catalogDeleteConfirm');
