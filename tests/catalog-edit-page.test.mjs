@@ -574,7 +574,7 @@ test(
         async () => {
           await open({ returnTo: '/search?query=trees&features=Practice&page=3&itemsPerPage=10#results' });
           await page.click('#catalogEditCancel');
-          await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21-30'));
+          await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21–30'));
           assert.equal(await page.$eval('#itemsPerPage', (input) => input.value), '10');
           assert.equal(await page.$eval('#searchForm input', (input) => input.value), 'trees');
           assert.equal(await page.$eval('[data-filter-option="features"]', (input) => input.checked), true);
@@ -589,7 +589,7 @@ test(
             'pagination retains the existing navigation history',
           );
           await page.reload({ waitUntil: 'load' });
-          await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('31-40'));
+          await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('31–40'));
         },
       );
       await t.test(
@@ -616,7 +616,7 @@ test(
       await t.test('enabled menu opens the correct editor and Cancel restores the selected catalog state', async () => {
         await open();
         await page.goto(base + '/catalog?query=Trees&features=Practice&page=3&itemsPerPage=10', { waitUntil: 'load' });
-        await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21-30'));
+        await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21–30'));
         await page.click('tbody .catalog-row-actions-toggle');
         await page.waitForSelector('tbody .dropdown-menu.show .catalog-row-edit');
         assert.deepEqual(
@@ -634,7 +634,7 @@ test(
         await page.waitForSelector('#catalogEditForm');
         assert.equal(await page.$eval('#edit-title', (input) => input.value), fixture(21).title);
         await page.click('#catalogEditCancel');
-        await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21-30'));
+        await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21–30'));
         assert.equal(await page.$eval('#itemsPerPage', (input) => input.value), '10');
         assert.equal(attempts.length, 0);
       });
@@ -672,7 +672,9 @@ test(
         );
         await page.select('#itemsPerPage', '10');
         await page.evaluate(() =>
-          [...document.querySelectorAll('.pagination-list button[data-page-number]')].find((link) => link.textContent === '2').click(),
+          [...document.querySelectorAll('.pagination-list button[data-page-number]')]
+            .find((link) => link.textContent === '2')
+            .click(),
         );
         await page.waitForFunction(() => new URL(location.href).searchParams.get('page') === '2');
         const state = await page.evaluate(() => location.pathname + location.search);
@@ -692,7 +694,7 @@ test(
           await open();
           mode = 'persist';
           await page.goto(base + '/catalog?features=Practice&page=3&itemsPerPage=10', { waitUntil: 'load' });
-          await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21-30'));
+          await page.waitForFunction(() => document.getElementById('recordCount')?.textContent.includes('21–30'));
           await page.click('tbody .catalog-row-actions-toggle');
           await page.click('tbody .dropdown-menu.show .catalog-row-edit');
           await page.waitForSelector('#catalogEditForm');

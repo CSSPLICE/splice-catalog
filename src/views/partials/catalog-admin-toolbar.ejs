@@ -1,0 +1,12 @@
+<div class="catalog-results-toolbar mb-3">
+  <%- include('./catalog-delete-button') %>
+</div>
+<section id="catalogSelectionBar" class="catalog-delete-selection mb-3" aria-label="Records selected for deletion" hidden>
+  <label class="catalog-select-matching-label">
+    <input type="checkbox" id="catalogSelectMatching" class="form-check-input" disabled>
+    <span>Select all <span id="catalogMatchingCount"></span> catalog records for deletion</span>
+  </label>
+  <span class="text-muted catalog-across-pages">Across all pages.</span>
+  <span id="catalogSelectionSummary" role="status" aria-live="polite"></span>
+  <button type="button" id="catalogClearSelection" class="btn btn-outline-secondary">Clear selection</button>
+</section>

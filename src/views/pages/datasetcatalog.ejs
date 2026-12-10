@@ -8,14 +8,14 @@
     };
 %>
 <%- include('../partials/head') -%>
+<link rel="stylesheet" href="/css/style.css">
 <style>
     .table {
         table-layout: fixed;
         width: 100%;
     }
 
-    .table th:nth-child(3),
-    .table td:nth-child(3) {
+    .dataset-table .dataset-description {
         width: 30%;
         max-width: 200px;
         white-space: nowrap;
@@ -23,20 +23,24 @@
         text-overflow: ellipsis;
     }
 
-    .table th:nth-child(4),
-    .table td:nth-child(4) {
+    .dataset-table .dataset-resource {
         width: 10%;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
     }
 
-    .table th:nth-child(5),
-    .table td:nth-child(5) {
+    .dataset-table .dataset-year {
         width: 8%;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+    }
+
+    .dataset-table .catalog-row-actions { width: 3rem; }
+
+    @media (max-width: 768px) {
+        .catalog-page .catalog-table-scroll .dataset-table { min-width: 1100px; }
     }
 
     .table td {
@@ -44,36 +48,51 @@
     }
 </style>
 <%- include('../partials/header') -%>
-<body>
+<body class="catalog-page <%= user && isAdmin ? 'catalog-admin' : '' %>">
     <div class="container mt-5">
         <h2>Dataset Catalog</h2>
-        <table class="table">
+        <% const catalogAdminConfig = { catalog: 'datasets', displayName: 'Dataset Catalog', individualEndpoint: '/datasetcatalog/', previewEndpoint: '/datasetcatalog/bulk-delete/preview', executeEndpoint: '/datasetcatalog/bulk-delete/execute', requiredAcknowledgement: 'DELETE DATASET CATALOG', refreshURL: '/datasetcatalog' }; %>
+        <% if (user && isAdmin) { %>
+          <%- include('../partials/catalog-admin-toolbar') %>
+        <% } %>
+        <%- include('../partials/catalog-results-settings') %>
+        <div class="catalog-table-scroll" role="region" aria-label="Dataset Catalog records, scroll horizontally on small screens" tabindex="0">
+        <table data-catalog-paginated="datasets" class="table table-striped dataset-table">
             <thead>
                 <tr>
+                    <% if (user && isAdmin) { %><th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select current page for deletion" disabled></th><% } %>
+                    <th scope="col" class="catalog-row-number">#</th>
                     <th>Title</th>
-                    <th>Platform/Publisher</th>
-                    <th>Description</th>
-                    <th>URL</th>
-                    <th>Year</th>
+                    <th>Platform/<wbr>Publisher</th>
+                    <th class="dataset-description">Description</th>
+                    <th class="dataset-resource">URL</th>
+                    <th class="dataset-year">Year</th>
                     <th>Data Formats</th>
+                    <% if (user && isAdmin) { %><th scope="col" class="catalog-row-actions"><span class="visually-hidden">Actions</span></th><% } %>
                 </tr>
             </thead>
             <tbody>
-                <% datasets.forEach(function(dataset) { %>
+                <% datasets.forEach(function(dataset, index) { %>
                 <% const datasetDisplayTitle = (dataset.title && dataset.title.trim()) || dataset.dataset_name || 'Dataset'; %>
-                <tr>
+                <tr data-catalog-record-id="<%= dataset.id %>">
+                    <% if (user && isAdmin) { %><td class="catalog-selection-cell"><input type="checkbox" class="form-check-input catalog-select-record" data-record-id="<%= dataset.id %>" aria-label="Select <%= datasetDisplayTitle %> for deletion" disabled></td><% } %>
+                    <td class="catalog-row-number" data-catalog-row-number><%= index + 1 %></td>
                     <td><a href="/datasetcatalog/item/<%= dataset.id %>" data-usage-entry-click data-catalog-type="DATASET" data-item-identifier="<%= dataset.id %>"><%= datasetDisplayTitle %></a></td>
                     <td><%= dataset.publisher %></td>
-                    <td><span class="short-description" data-description="<%= dataset.description || '' %>" style="cursor: pointer;">
-                            <%- truncateWords(dataset.description, 20) %>
+                    <td class="dataset-description"><span class="short-description" data-description="<%= dataset.description || '' %>" style="cursor: pointer;">
+                            <%= truncateWords(dataset.description, 20) %>
                         </span></td>
-                    <td><% if (dataset.resource_url) { %><a href="<%= dataset.resource_url %>" target="_blank" rel="noopener" data-usage-external-click data-catalog-type="DATASET" data-item-identifier="<%= dataset.id %>" data-link-type="resource_url">Open Dataset</a><% } %></td>
-                    <td><%= dataset.data_collection_end_date %></td>
+                    <td class="dataset-resource"><% const resourceURL = safeCatalogURL(dataset.resource_url); if (resourceURL) { %><a href="<%= resourceURL %>" target="_blank" rel="noopener" data-usage-external-click data-catalog-type="DATASET" data-item-identifier="<%= dataset.id %>" data-link-type="resource_url">Open Dataset</a><% } %></td>
+                    <td class="dataset-year"><%= dataset.data_collection_end_date %></td>
                     <td><%= dataset.data_standard %></td>
+                    <% if (user && isAdmin) { %><td class="catalog-row-actions"><%- include('../partials/catalog-row-actions', { item: { id: dataset.id, title: datasetDisplayTitle }, actionId: 'dataset-actions-' + dataset.id, catalogActions: { basePath: '/datasetcatalog', usageType: 'DATASET', recordName: (dataset.title && dataset.title.trim()) || dataset.dataset_name || '' } }) %></td><% } %>
                 </tr>
                 <% }); %>
             </tbody>
         </table>
+        </div>
+        <%- include('../partials/catalog-pagination', { paginationLabel: 'Dataset catalog' }) %>
+        <% if (user && isAdmin) { %><%- include('../partials/catalog-admin-config', { catalogAdminConfig }) %><% } %>
     </div>
     <div class="container">
 	<p>This dataset catalog is a compilation of open-source datasets in computing education, curated by the
@@ -84,10 +103,15 @@ Sujeeth Goud Ramagoni, Aamod Sane, Keith Tran, Shubbhi Taneja, and Zihan Wu. "Wh
 Education." In Proceedings of the ACM Conference on Global Computing Education Vol 2, pp. 209-210. 2023.</p>
     </div>
 
+    <script src="/js/catalog-pagination.js" defer></script>
+    <% if (user && isAdmin) { %>
+      <%- include('../partials/catalog-delete-dialog', { catalogAdminConfig: {}, deletionAcknowledgement: 'DELETE DATASET CATALOG', deletionWarning: 'This permanently deletes the confirmed records from the catalog. This action cannot be undone.' }) %>
+      <script src="/js/catalog-admin.js" defer></script>
+    <% } %>
     <!-- Description Modal -->
     <div id="descriptionModal" class="modal" style="display: none; position: fixed; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.5);">
       <div class="modal-content" style="background-color: white; margin: 10% auto; padding: 20px; border-radius: 5px; width: 50%; position: relative;">
-        <span class="close" onclick="closeModal()" style="cursor: pointer; position: absolute; top: 10px; right: 15px; font-size: 24px;">&times;</span>
+        <span class="close" style="cursor: pointer; position: absolute; top: 10px; right: 15px; font-size: 24px;">&times;</span>
         <p id="fullDescription" style="margin-top: 30px;"></p>
       </div>
     </div>
@@ -99,11 +123,11 @@ Education." In Proceedings of the ACM Conference on Global Computing Education V
         const modal = document.getElementById("descriptionModal");
         const modalText = document.getElementById("fullDescription");
 
-        document.querySelectorAll(".short-description").forEach((el) => {
-          el.addEventListener("click", () => {
-            modalText.textContent = el.getAttribute("data-description") || "Detailed Description.";
-            modal.style.display = "block";
-          });
+        document.addEventListener("click", (event) => {
+          const el = event.target.closest(".short-description");
+          if (!el) return;
+          modalText.textContent = el.getAttribute("data-description") || "Detailed Description.";
+          modal.style.display = "block";
         });
 
         document.querySelector(".close").addEventListener("click", () => {

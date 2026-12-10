@@ -170,12 +170,22 @@ test(
             view: row.querySelector('.catalog-row-view').getAttribute('href'),
           };
         });
-        assert.equal(record.view, '/catalog/item/' + record.id);
+        const viewURL = new URL(record.view, base);
+        assert.equal(viewURL.pathname, '/catalog/item/' + record.id);
+        const location = new URL(page.url());
+        assert.equal(viewURL.searchParams.get('returnTo'), location.pathname + location.search + location.hash);
         await button.click();
         await page.click('tbody .dropdown-menu.show .catalog-row-delete');
         await page.waitForSelector('#catalogDeleteModal.show');
         await page.waitForFunction(() => document.activeElement.id === 'catalogDeleteCancel');
         assert.equal(await page.$eval('#catalogDeleteTitle', (e) => e.textContent), record.title);
+        assert.equal(await page.$eval('#catalogDeleteButtonLabel', (node) => node.textContent), 'Delete 1 record');
+        assert.equal(await page.$eval('#catalogSelectedRecords', (node) => node.open), false);
+        assert.equal(
+          await page.$eval('#catalogSelectedRecordsList li', (node) => node.textContent),
+          `${record.title} — ID: ${record.id}`,
+        );
+        assert.equal(await page.$eval('#catalogBulkAcknowledgement', (node) => node.hidden), true);
         assert.equal(await page.$eval('#catalogDeletePlatform', (e) => e.textContent), record.platform);
         assert.equal(await page.$eval('#catalogDeletePlatform', (e) => e.hidden), !record.platform);
         return { record, button };
@@ -200,7 +210,9 @@ test(
       await t.test('URL filters survive initialization and clearing restores every matching page', async () => {
         reset();
         await page.goto(base + '/catalog?features=Missing', { waitUntil: 'load' });
-        await page.waitForFunction(() => document.getElementById('recordCount').textContent === 'Showing 0 results');
+        await page.waitForFunction(
+          () => document.getElementById('recordCount').textContent === 'Showing 0–0 of 0 results',
+        );
         assert.equal(await page.evaluate(() => window.currentItems.length), 0);
         await page.goto(base + '/catalog?features=Practice', { waitUntil: 'load' });
         await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 15'));
@@ -249,7 +261,7 @@ test(
         pendingFilter();
         await page.waitForNetworkIdle({ idleTime: 100 });
         assert.equal(await page.evaluate(() => window.currentItems.length), 30);
-        assert.equal(await page.$eval('#recordCount', (node) => node.textContent), 'Showing 1-25 of 30 results');
+        assert.equal(await page.$eval('#recordCount', (node) => node.textContent), 'Showing 1–25 of 30 results');
       });
       await t.test('exact titles, optional platform, Cancel, Escape and focus return', async () => {
         reset();
@@ -363,7 +375,7 @@ test(
           assert.equal(await page.$eval('input[value="Practice"]', (e) => e.checked), true);
           assert.equal(await page.$eval('#itemsPerPage', (e) => e.value), '10');
           assert.equal(await page.$eval('.pagination-list .active', (e) => e.textContent), '2');
-          assert.equal(await page.$eval('#recordCount', (e) => e.textContent), 'Showing 11-14 of 14 results');
+          assert.equal(await page.$eval('#recordCount', (e) => e.textContent), 'Showing 11–14 of 14 results');
           assert.equal(await page.$$eval(`tbody .catalog-row-delete[data-item-id="${record.id}"]`, (e) => e.length), 0);
           assert.equal(records.length, 29);
           assert.ok(await page.$('tbody .catalog-row-actions-toggle'));
@@ -383,7 +395,7 @@ test(
           await feedback('Record could not be deleted');
           assert.equal(records.length, 30);
           assert.equal(await page.$eval('#catalogDeleteToast', (e) => e.getAttribute('role')), 'alert');
-          assert.equal(await page.$eval('#recordCount', (e) => e.textContent), 'Showing 1-25 of 30 results');
+          assert.equal(await page.$eval('#recordCount', (e) => e.textContent), 'Showing 1–25 of 30 results');
           assert.equal(await page.$eval('#catalogDeleteConfirm', (e) => e.disabled), false);
           if (outcome === 'error') await page.screenshot({ path: '/tmp/splice-delete-toast-error.png' });
         }
@@ -407,7 +419,7 @@ test(
           await page.type('#query', 'stale');
           await page.waitForResponse((r) => r.url().includes('/search/results?terms=stale'));
           await page.waitForFunction(
-            () => document.querySelector('#recordCount').textContent === 'Showing 1-25 of 29 results',
+            () => document.querySelector('#recordCount').textContent === 'Showing 1–25 of 29 results',
           );
           assert.equal(await page.$$eval(`tbody .catalog-row-delete[data-item-id="${record.id}"]`, (e) => e.length), 0);
           await page.screenshot({ path: '/tmp/splice-delete-toast-partial.png' });
@@ -422,7 +434,7 @@ test(
         await closed();
         await feedback('Record could not be deleted');
         assert.match(await page.$eval('#catalogDeleteFeedbackMessage', (e) => e.textContent), /no longer exists/);
-        assert.equal(await page.$eval('#recordCount', (e) => e.textContent), 'Showing 1-25 of 29 results');
+        assert.equal(await page.$eval('#recordCount', (e) => e.textContent), 'Showing 1–25 of 29 results');
       });
       assert.deepEqual(nativeDialogs, []);
       assert.deepEqual(errors, []);

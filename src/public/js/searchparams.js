@@ -259,7 +259,6 @@ document.addEventListener('DOMContentLoaded', function () {
   window.addEventListener('resize', positionFilterDrawer);
   const tableBody = document.querySelector('.table-group-divider');
   const rowActionsTemplate = document.getElementById('catalogRowActionsTemplate');
-  const paginationContainer = document.querySelector('.pagination');
   const deleteModalElement = document.getElementById('catalogDeleteModal');
   const deleteModal = deleteModalElement && window.bootstrap ? new bootstrap.Modal(deleteModalElement) : null;
   const deleteConfirmButton = document.getElementById('catalogDeleteConfirm');
@@ -453,7 +452,7 @@ document.addEventListener('DOMContentLoaded', function () {
       ? 'This confirmation expired. Close it and request a new preview.'
       : changed
         ? 'The selection or criteria changed. Request a new preview.'
-        : '';
+        : 'Selection verified.';
   }
 
   function selectionChanged() {
@@ -528,6 +527,9 @@ document.addEventListener('DOMContentLoaded', function () {
       `SLC Item Catalog — ${preview.count} ${preview.count === 1 ? 'record' : 'records'}`;
     document.getElementById('catalogDeletePlatform').hidden = true;
     document.getElementById('catalogBulkDetails').hidden = false;
+    document.getElementById('catalogBulkConfirmationStatus').hidden = false;
+    const name = window.catalogDeletePresentation.renderRecords(preview.ids, [...allItems, ...currentItems]);
+    if (name) document.getElementById('catalogDeleteTitle').textContent = name;
     document.getElementById('catalogBulkScopeSummary').textContent = {
       selected: 'Delete the selected records.',
       matching: 'Delete all records matching the current search and filters, across all pages.',
@@ -545,8 +547,9 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('catalogBulkAcknowledgementInput').value = '';
     document.getElementById('catalogDeleteWarning').textContent =
       'This permanently deletes these records from the catalog and search index. This action cannot be undone.';
-    document.getElementById('catalogDeleteButtonLabel').textContent =
-      `Delete ${preview.count} ${preview.count === 1 ? 'record' : 'records'}`;
+    document.getElementById('catalogDeleteButtonLabel').textContent = window.catalogDeletePresentation.deleteLabel(
+      preview.count,
+    );
     clearTimeout(confirmationTimer);
     confirmationTimer = setTimeout(syncBulkConfirmation, Math.max(1, preview.expiresAt - Date.now() + 1));
     syncBulkConfirmation();
@@ -921,11 +924,17 @@ document.addEventListener('DOMContentLoaded', function () {
     deleteOpener = button.closest('.dropdown').querySelector('.catalog-row-actions-toggle');
     document.getElementById('catalogDeleteHeading').textContent = 'Delete catalog record?';
     document.getElementById('catalogBulkDetails').hidden = true;
+    document.getElementById('catalogBulkAcknowledgement').hidden = true;
+    document.getElementById('catalogBulkConfirmationStatus').hidden = true;
     document.getElementById('catalogDeleteWarning').textContent =
       'This permanently deletes this record from the catalog and search index. This action cannot be undone.';
-    document.getElementById('catalogDeleteButtonLabel').textContent = 'Delete record';
+    document.getElementById('catalogDeleteButtonLabel').textContent = window.catalogDeletePresentation.deleteLabel(1);
     deleteConfirmButton.disabled = false;
-    document.getElementById('catalogDeleteTitle').textContent = pendingDeletion.title;
+    document.getElementById('catalogDeleteTitle').textContent =
+      window.catalogDeletePresentation.renderRecords(
+        [pendingDeletion.id],
+        [{ id: pendingDeletion.id, title: pendingDeletion.title, platform_name: pendingDeletion.platform }],
+      ) || `ID: ${pendingDeletion.id}`;
     const platform = document.getElementById('catalogDeletePlatform');
     platform.textContent = pendingDeletion.platform || '';
     platform.hidden = !pendingDeletion.platform;
@@ -941,8 +950,8 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('catalogDeleteButtonLabel').textContent = busy
       ? 'Deleting…'
       : pendingDeletion?.kind === 'bulk'
-        ? `Delete ${pendingDeletion.count} ${pendingDeletion.count === 1 ? 'record' : 'records'}`
-        : 'Delete record';
+        ? window.catalogDeletePresentation.deleteLabel(pendingDeletion.count)
+        : window.catalogDeletePresentation.deleteLabel(1);
     syncBulkConfirmation();
   }
 
@@ -1076,28 +1085,9 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
-  const itemsPerPageSelect = document.getElementById('itemsPerPage');
-  const initialState = new URLSearchParams(window.location.search);
-  if (
-    itemsPerPageSelect &&
-    [...itemsPerPageSelect.options].some((option) => option.value === initialState.get('itemsPerPage'))
-  ) {
-    itemsPerPageSelect.value = initialState.get('itemsPerPage');
-  }
-  let ITEMS_PER_PAGE = parseInt(itemsPerPageSelect?.value || '25', 10);
-  const requestedPage = Number(initialState.get('page'));
-  let currentPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-
-  if (itemsPerPageSelect) {
-    itemsPerPageSelect.addEventListener('change', () => {
-      ITEMS_PER_PAGE = parseInt(itemsPerPageSelect.value, 10) || 25;
-      currentPage = 1;
-
-      const filtered = filterItems();
-      renderTable(filtered, currentPage);
-      renderPagination(filtered.length);
-    });
-  }
+  const initialPagination = window.catalogPagination.readState();
+  let ITEMS_PER_PAGE = initialPagination.pageSize;
+  let currentPage = initialPagination.page;
 
   // Matching is authoritative on the server; local pagination only slices these results.
   function filterItems() {
@@ -1139,7 +1129,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   function refreshEditReturnLinks() {
     const returnTo = location.pathname + location.search + location.hash;
-    tableBody.querySelectorAll('.catalog-row-edit').forEach((link) => {
+    tableBody.querySelectorAll('.catalog-row-edit, a[data-usage-entry-click]').forEach((link) => {
       const url = new URL(link.href);
       url.searchParams.set('returnTo', returnTo);
       link.href = url.pathname + url.search;
@@ -1148,7 +1138,6 @@ document.addEventListener('DOMContentLoaded', function () {
   window.addEventListener('hashchange', refreshEditReturnLinks);
 
   function renderTable(items, page) {
-    const recordCountEl = document.getElementById('recordCount');
     tableBody.querySelectorAll('.catalog-row-actions-toggle').forEach((toggle) => {
       window.bootstrap?.Dropdown.getInstance(toggle)?.dispose();
     });
@@ -1160,7 +1149,6 @@ document.addEventListener('DOMContentLoaded', function () {
       cell.style.textAlign = 'center';
       cell.textContent = 'No results found.';
       tableBody.append(row);
-      if (recordCountEl) recordCountEl.textContent = 'Showing 0 results';
       syncBulkControls();
       return;
     }
@@ -1237,119 +1225,27 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     tableBody.append(fragment);
     refreshEditReturnLinks();
-    if (recordCountEl) {
-      recordCountEl.textContent = `Showing ${start + 1}-${Math.min(page * ITEMS_PER_PAGE, items.length)} of ${items.length} results`;
-    }
     syncBulkControls();
   }
 
-  const pageNumbers = document.getElementById('catalogPageNumbers');
-  const pageInput = document.getElementById('catalogPageInput');
-  const pageForm = document.getElementById('catalogPageForm');
-  const pageError = document.getElementById('catalogPageError');
-  const pageActions = Object.fromEntries(
-    [...paginationContainer.querySelectorAll('[data-page-action]')].map((button) => [button.dataset.pageAction, button]),
-  );
-
-  function clearPageError() {
-    pageInput.removeAttribute('aria-invalid');
-    pageInput.classList.remove('is-invalid');
-    pageError.textContent = '';
-    pageError.hidden = true;
-  }
-  pageInput.addEventListener('input', clearPageError);
-
-  function changePage(page, source) {
-    const filtered = filterItems();
-    const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
-    if (!Number.isSafeInteger(page) || page < 1 || page > totalPages) return;
-    if (page === currentPage) {
-      pageInput.value = String(currentPage);
-      clearPageError();
-      return;
-    }
-
-    // Replacing variable-height rows can move the bottom controls, and a shorter
-    // document can clamp scrollY. Measure the controls, not the old scroll offset.
-    // Only explicit pagination preserves this viewport position; filters retain
-    // their existing behavior. No timers or unconditional scroll-to-top.
-    const previousTop = paginationContainer.getBoundingClientRect().top;
-    currentPage = page;
-    renderTable(filtered, currentPage);
-    renderPagination(filtered.length);
-    // First/Prev/Next/Last and the form survive rendering. Number buttons are
-    // rebuilt; focus the current page if the source disappeared or is disabled.
-    const focusTarget = source?.isConnected && !source.disabled
-      ? source
-      : pageNumbers.querySelector('[aria-current="page"]');
-    focusTarget?.focus({ preventScroll: true });
-    const movement = paginationContainer.getBoundingClientRect().top - previousTop;
-    window.scrollBy({ top: movement, left: 0, behavior: 'instant' });
-  }
-
-  paginationContainer.addEventListener('click', (event) => {
-    const button = event.target.closest('button[data-page-action], button[data-page-number]');
-    if (!button || button.disabled) return;
-    const totalPages = Math.ceil(filterItems().length / ITEMS_PER_PAGE);
-    const targets = { first: 1, previous: currentPage - 1, next: currentPage + 1, last: totalPages };
-    changePage(button.dataset.pageAction ? targets[button.dataset.pageAction] : Number(button.dataset.pageNumber), button);
+  const pager = window.catalogPagination.create({
+    getPage: () => currentPage,
+    setPage: (value) => {
+      currentPage = value;
+    },
+    getPageSize: () => ITEMS_PER_PAGE,
+    setPageSize: (value) => {
+      ITEMS_PER_PAGE = value;
+    },
+    onChange: () => {
+      const filtered = filterItems();
+      renderTable(filtered, currentPage);
+      renderPagination(filtered.length);
+    },
   });
-
-  pageForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const totalPages = Math.ceil(filterItems().length / ITEMS_PER_PAGE);
-    const value = pageInput.value.trim();
-    const page = Number(value);
-    if (!totalPages) return;
-    if (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(page) || page < 1 || page > totalPages) {
-      pageInput.setAttribute('aria-invalid', 'true');
-      pageInput.classList.add('is-invalid');
-      pageError.textContent = `Enter a whole page number from 1 to ${totalPages}.`;
-      pageError.hidden = false;
-      pageInput.focus({ preventScroll: true });
-      return;
-    }
-    changePage(page, document.activeElement);
-  });
-
   function renderPagination(totalItems) {
+    pager.render(totalItems);
     updateURL(true);
-    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
-    pageActions.first.disabled = pageActions.previous.disabled = currentPage <= 1 || !totalPages;
-    pageActions.last.disabled = pageActions.next.disabled = currentPage >= totalPages;
-    pageInput.disabled = document.getElementById('catalogPageGo').disabled = totalPages === 0;
-    pageInput.value = totalPages ? String(currentPage) : '';
-    document.getElementById('catalogPageTotal').textContent = `of ${totalPages}`;
-    clearPageError();
-    pageNumbers.replaceChildren();
-
-    // Keep five nearby numbers, shifting the window at either boundary, plus
-    // the first/last anchors. Ellipses stand for omitted pages only.
-    const start = Math.max(1, Math.min(currentPage - 2, totalPages - 4));
-    const end = Math.min(totalPages, start + 4);
-    const pages = new Set(totalPages ? [1, totalPages] : []);
-    for (let page = start; page <= end; page++) pages.add(page);
-    let previous = 0;
-    [...pages].sort((a, b) => a - b).forEach((page) => {
-      if (previous && page - previous > 1) {
-        const gap = document.createElement('li');
-        gap.className = 'ellipsis';
-        gap.textContent = '…';
-        gap.setAttribute('aria-hidden', 'true');
-        pageNumbers.append(gap);
-      }
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `page-link${page === currentPage ? ' active' : ''}`;
-      button.dataset.pageNumber = page;
-      button.textContent = page;
-      button.setAttribute('aria-label', `Page ${page}`);
-      if (page === currentPage) button.setAttribute('aria-current', 'page');
-      item.append(button);
-      pageNumbers.append(item);
-      previous = page;
-    });
   }
 
   function updateURL(replace = false) {

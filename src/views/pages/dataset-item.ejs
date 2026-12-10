@@ -4,8 +4,11 @@
 <%- include('../partials/header') -%>
 <body>
   <main class="container my-4">
-    <a href="/datasetcatalog/">← Dataset Catalog</a>
+    <a href="<%= typeof catalogBackURL === 'string' ? catalogBackURL : '/datasetcatalog/' %>">← Dataset Catalog</a>
     <h1 class="mt-3"><%= datasetTitle %></h1>
+    <% if (user && isAdmin) { %>
+      <a class="btn btn-sm btn-primary catalog-item-edit" href="/datasetcatalog/item/<%= encodeURIComponent(dataset.id) %>/edit?returnTo=<%= encodeURIComponent(typeof editorReturnTo === 'string' ? editorReturnTo : '/datasetcatalog/item/' + dataset.id) %>">Edit</a>
+    <% } %>
     <table class="table table-striped mt-3">
       <tbody>
         <% const fields = [
