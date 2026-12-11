@@ -22,7 +22,11 @@ test('production assets task preserves the homepage JPEG and CSS byte for byte',
     stream.resume();
     await finished(stream);
     for (const path of paths) {
-      assert.deepEqual(await readFile(join(fixture, 'dist/public', path)), await readFile(join(root, 'src/public', path)), path);
+      assert.deepEqual(
+        await readFile(join(fixture, 'dist/public', path)),
+        await readFile(join(root, 'src/public', path)),
+        path,
+      );
     }
   } finally {
     process.chdir(root);

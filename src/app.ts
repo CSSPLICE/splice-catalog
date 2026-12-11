@@ -4,6 +4,8 @@ import { browserUsageSession, usageJson, usagePayloadErrors } from './middleware
 import helmet from 'helmet';
 import express, { Express } from 'express';
 import catalogRoutes from './routes/catalog.js';
+import toolsCatalogRoutes from './routes/toolsCatalog.js';
+import datasetCatalogRoutes from './routes/datasetCatalog.js';
 import aboutRoutes from './routes/about.js';
 import searchRoutes from './routes/search.js';
 import viewRoutes from './routes/view.js';
@@ -84,6 +86,8 @@ app.use(browserUsageSession());
 app.use('/', viewRoutes);
 app.use('/about', aboutRoutes);
 app.use('/catalog', catalogRoutes);
+app.use('/toolcatalog', toolsCatalogRoutes);
+app.use('/datasetcatalog', datasetCatalogRoutes);
 app.use('/search', searchRoutes);
 app.use('/', reviewRoutes);
 app.use('/approve', reviewRoutes);

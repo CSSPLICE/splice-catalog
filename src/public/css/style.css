@@ -18,9 +18,7 @@ html {
 
 .home-hero {
   padding: 4rem 1rem 4.5rem;
-  background-image:
-    linear-gradient(rgba(0, 10, 25, 0.45), rgba(0, 10, 25, 0.6)),
-    url('/images/splice1.jpg');
+  background-image: linear-gradient(rgba(0, 10, 25, 0.45), rgba(0, 10, 25, 0.6)), url('/images/splice1.jpg');
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -250,7 +248,7 @@ html {
   }
 }
 
-/* Pagination Styles */
+/* Shared catalog pagination styles. */
 .catalog-page .pagination {
   display: flex;
   flex-direction: column;
@@ -706,6 +704,10 @@ html {
 #catalogMatchingExplanation {
   flex-basis: 100%;
 }
+.catalog-row-number {
+  width: 3.5rem;
+}
+
 .catalog-selection-cell {
   width: 2rem;
   text-align: center;

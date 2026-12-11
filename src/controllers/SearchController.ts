@@ -9,6 +9,7 @@ import { SearchStatisticsService } from '../services/SearchStatisticsService.js'
 import { parseSearchQuery } from '../utils/searchQuery.js';
 import { catalogRenderHelpers } from '../utils/catalogRendering.js';
 import { catalogReturnPath } from '../utils/catalogNavigation.js';
+import { publicToolMetadata } from '../dtos/ToolsCatalogEditDTO.js';
 import { OntologyController } from './OntologyController.js';
 import {
   FILTER_FIELDS,
@@ -215,7 +216,9 @@ export class SearchController {
         query
           ? await meilisearchService.search(query)
           : await AppDataSource.getRepository(catalogMap[catalogName]).find()
-      ).map(normalizeCatalogItem);
+      ).map((item) =>
+        normalizeCatalogItem(catalogName === 'tools' ? publicToolMetadata(item as slc_tools_catalog) : item),
+      );
       if (publicApi && query) {
         try {
           const decision = this.protection.classifyApi(

@@ -20,30 +20,13 @@
             Download results
           </button>
           <% if (user && isAdmin) { %>
-            <button type="button" id="catalogBulkDelete" class="btn btn-danger" disabled>
-              <svg class="catalog-trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
-              <span id="catalogBulkDeleteLabel" aria-live="polite">Delete records (0)</span>
-            </button>
+            <%- include('../partials/catalog-delete-button') %>
           <% } %>
         </div>
 
         <div id="catalogActiveFilters" class="catalog-active-filters mb-3" aria-label="Active filters" hidden></div>
 
-        <div class="catalog-results-settings d-flex justify-content-between align-items-center mb-3">
-          <div id="recordCount" class="fw-semibold text-muted">
-            Showing 0-0 of 0 results
-          </div>
-
-          <div>
-            <label for="itemsPerPage" class="me-2">Items per page:</label>
-            <select id="itemsPerPage" class="form-select d-inline-block w-auto">
-              <option value="10">10</option>
-              <option value="25" selected>25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-            </select>
-          </div>
-        </div>
+        <%- include('../partials/catalog-results-settings') %>
 
         <% if (user && isAdmin) { %>
           <section id="catalogSelectionBar" class="catalog-delete-selection mb-3" aria-label="Records selected for deletion" hidden>
@@ -60,77 +43,17 @@
 
         <%- include('../pages/table', { items: results || [], isSearchPage: true }) %>
 
-        <nav class="pagination" aria-label="Content catalog pages">
-          <ul class="pagination-list">
-            <li><button type="button" class="page-link pagination-btn" data-page-action="first" disabled>« First</button></li>
-            <li><button type="button" class="page-link pagination-btn" data-page-action="previous" disabled>‹ Prev</button></li>
-            <li class="catalog-page-numbers"><ul class="pagination-list" id="catalogPageNumbers" aria-label="Page numbers"></ul></li>
-            <li><button type="button" class="page-link pagination-btn" data-page-action="next" disabled>Next ›</button></li>
-            <li><button type="button" class="page-link pagination-btn" data-page-action="last" disabled>Last »</button></li>
-          </ul>
-          <form id="catalogPageForm" class="catalog-page-form" novalidate>
-            <label for="catalogPageInput">Go to page:</label>
-            <input id="catalogPageInput" class="form-control" type="text" inputmode="numeric" pattern="[0-9]+" value="1" aria-describedby="catalogPageTotal catalogPageError" disabled>
-            <span id="catalogPageTotal">of 0</span>
-            <button type="submit" class="btn btn-primary" id="catalogPageGo" disabled>Go</button>
-          </form>
-          <p id="catalogPageError" class="small text-danger mb-0" role="alert" hidden></p>
-        </nav>
+        <%- include('../partials/catalog-pagination', { paginationLabel: 'Content catalog' }) %>
       </main>
     </div>
 
     <% if (user && isAdmin) { %>
-      <div class="modal fade catalog-delete-modal" id="catalogDeleteModal" tabindex="-1" aria-labelledby="catalogDeleteHeading" aria-describedby="catalogDeleteWarning" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-          <div class="modal-content">
-            <div class="modal-header">
-              <h2 class="modal-title fs-5" id="catalogDeleteHeading">Delete catalog record?</h2>
-              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close confirmation"></button>
-            </div>
-            <div class="modal-body">
-              <p class="fw-semibold mb-1" id="catalogDeleteTitle"></p>
-              <p class="text-muted mb-4" id="catalogDeletePlatform" hidden></p>
-              <div id="catalogBulkDetails" hidden>
-                <p id="catalogBulkScopeSummary"></p>
-                <p id="catalogBulkCriteria" class="small text-muted"></p>
-                <div id="catalogBulkAcknowledgement" class="mb-3" hidden>
-                  <p>The confirmed selection covers the entire catalog.</p>
-                  <label for="catalogBulkAcknowledgementInput" class="form-label">Type <strong>DELETE SLC ITEM CATALOG</strong> to confirm.</label>
-                  <input id="catalogBulkAcknowledgementInput" class="form-control" type="text" autocomplete="off" spellcheck="false">
-                </div>
-                <p id="catalogBulkConfirmationStatus" class="small" role="status" aria-live="polite"></p>
-              </div>
-              <p class="mb-0" id="catalogDeleteWarning">This permanently deletes this record from the catalog and search index. This action cannot be undone.</p>
-            </div>
-            <div class="modal-footer">
-              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="catalogDeleteCancel">Cancel</button>
-              <button type="button" class="btn btn-danger" id="catalogDeleteConfirm">
-                <span class="spinner-border spinner-border-sm me-2" id="catalogDeleteSpinner" aria-hidden="true" hidden></span><span id="catalogDeleteButtonLabel">Delete record</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="toast-container position-fixed top-0 end-0 p-3 catalog-delete-feedback">
-        <div class="toast bg-white" id="catalogDeleteToast" role="status" aria-live="polite" aria-atomic="true">
-          <div class="toast-header">
-            <strong class="me-auto" id="catalogDeleteFeedbackHeading"></strong>
-            <button type="button" class="btn-close ms-3" data-bs-dismiss="toast" aria-label="Dismiss notification"></button>
-          </div>
-          <div class="toast-body" id="catalogDeleteFeedbackMessage"></div>
-          <div class="px-3 pb-3" id="catalogSearchRecovery" hidden>
-            <p id="catalogSearchRecoverySummary" class="small mb-2"></p>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="catalogRetrySearchCleanup">Retry search cleanup</button>
-          </div>
-          <div class="px-3 pb-3" id="catalogBulkRefreshSection" hidden>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="catalogBulkRefresh">Refresh catalog results</button>
-          </div>
-        </div>
-      </div>
+      <%- include('../partials/catalog-delete-dialog') %>
     <% } %>
 
     <script type="application/json" id="catalogData"><%- serializeCatalogJSON({ items: results || [], filterSections: filterSections || [], selectedFilters: selectedFilters || {} }) %></script>
 
+    <script src="/js/catalog-pagination.js"></script>
     <script src="/js/searchparams.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
 

@@ -1,0 +1,59 @@
+      <div class="modal fade catalog-delete-modal" id="catalogDeleteModal" tabindex="-1" aria-labelledby="catalogDeleteHeading" aria-describedby="catalogDeleteWarning" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 class="modal-title fs-5" id="catalogDeleteHeading">Delete catalog record?</h2>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close confirmation"></button>
+            </div>
+            <div class="modal-body">
+              <p class="fw-semibold mb-1" id="catalogDeleteTitle"></p>
+              <p class="text-muted mb-4" id="catalogDeletePlatform" hidden></p>
+              <div id="catalogBulkDetails" hidden>
+                <p id="catalogBulkScopeSummary"></p>
+                <p id="catalogBulkCriteria" class="small text-muted"></p>
+              </div>
+              <details id="catalogSelectedRecords" class="mb-3" hidden>
+                <summary id="catalogSelectedRecordsLabel" class="text-primary">View selected records (0)</summary>
+                <div class="overflow-auto mt-2" style="max-height: 200px;" tabindex="0" role="region" aria-label="Confirmed selected records">
+                  <ul id="catalogSelectedRecordsList" class="small mb-0"></ul>
+                </div>
+              </details>
+                <div id="catalogBulkAcknowledgement" class="mb-3" hidden>
+                  <div class="alert alert-warning" role="alert">
+                    <p class="fw-semibold mb-1">Entire catalog selected</p>
+                    <p class="mb-0">The confirmed selection covers the entire catalog.</p>
+                  </div>
+                  <label for="catalogBulkAcknowledgementInput" class="form-label">Type <strong><%= typeof deletionAcknowledgement === 'string' ? deletionAcknowledgement : 'DELETE SLC ITEM CATALOG' %></strong> to confirm.</label>
+                  <input id="catalogBulkAcknowledgementInput" class="form-control" type="text" autocomplete="off" spellcheck="false">
+                </div>
+                <p id="catalogBulkConfirmationStatus" class="small text-muted" role="status" aria-live="polite" hidden></p>
+              <p class="mb-0" id="catalogDeleteWarning"><%= typeof deletionWarning === 'string' ? deletionWarning : 'This permanently deletes this record from the catalog and search index. This action cannot be undone.' %></p>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="catalogDeleteCancel">Cancel</button>
+              <button type="button" class="btn btn-danger" id="catalogDeleteConfirm">
+                <span class="spinner-border spinner-border-sm me-2" id="catalogDeleteSpinner" aria-hidden="true" hidden></span><span id="catalogDeleteButtonLabel">Delete 1 record</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <script src="/js/catalog-delete-presentation.js" defer></script>
+      <div class="toast-container position-fixed top-0 end-0 p-3 catalog-delete-feedback">
+        <div class="toast bg-white" id="catalogDeleteToast" role="status" aria-live="polite" aria-atomic="true">
+          <div class="toast-header">
+            <strong class="me-auto" id="catalogDeleteFeedbackHeading"></strong>
+            <button type="button" class="btn-close ms-3" data-bs-dismiss="toast" aria-label="Dismiss notification"></button>
+          </div>
+          <div class="toast-body" id="catalogDeleteFeedbackMessage"></div>
+          <% if (typeof catalogAdminConfig === 'undefined') { %>
+          <div class="px-3 pb-3" id="catalogSearchRecovery" hidden>
+            <p id="catalogSearchRecoverySummary" class="small mb-2"></p>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="catalogRetrySearchCleanup">Retry search cleanup</button>
+          </div>
+          <% } %>
+          <div class="px-3 pb-3" id="catalogBulkRefreshSection" hidden>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="catalogBulkRefresh">Refresh catalog results</button>
+          </div>
+        </div>
+      </div>

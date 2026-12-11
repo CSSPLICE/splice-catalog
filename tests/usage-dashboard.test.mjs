@@ -1084,7 +1084,7 @@ test('dashboard rendering, unified exports, filters and responsive interactions'
               assert.equal(await page.$eval('#catalogDropdown', (node) => node.getAttribute('aria-expanded')), 'true');
               assert.deepEqual(
                 await page.$$eval('.site-navigation .dropdown-item', (nodes) => nodes.map((node) => node.getAttribute('href'))),
-                ['/toolcatalog/', '/catalog/', '/datasetcatalog/', '/ontology/tiles/'],
+                ['/catalog/', '/toolcatalog/', '/datasetcatalog/', '/ontology/tiles/'],
               );
               await page.keyboard.press('Escape');
               assert.equal(await page.$eval('#catalogDropdown', (node) => node.getAttribute('aria-expanded')), 'false');
