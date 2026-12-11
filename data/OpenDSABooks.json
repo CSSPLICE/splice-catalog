@@ -1,0 +1,305 @@
+[
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/IntroToSoftwareDesign/html/",
+    "title": "CS 1114: Introduction to Software Design",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/IntroToSoftwareDesign/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "A complete semester book for an introductory Computer Science programming couse using an objects-first approach.",
+    "author": [
+      "Steve Edwards",
+      "Molly Domino"
+    ],
+    "institution": [
+      "Virginia Tech"
+    ],
+    "keywords": [
+      "Software Design"
+    ],
+    "Programming Language": [
+      "Java"
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS2/html/",
+    "title": "CS2: Software Design & Data Structures",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS2/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "A partial semester textbook for a second-semester programming couse, presenting primarily the relevant data structures topics.",
+    "author": [
+      "Margaret Ellis",
+      "Cliff Shaffer"
+    ],
+    "institution": [
+      "Virginia Tech"
+    ],
+    "keywords": [
+      "Data Structures and Algorithms"
+    ],
+    "Programming Language": [
+      "Java"
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3/html/",
+    "title": "CS3: Data Structures & Algorithms",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "A semester textbook for a third programming course (typically taught at the Junior level) on Data Structures and Algorithms",
+    "author": [
+      "Cliff Shaffer"
+    ],
+    "institution": [
+      "Virginia Tech"
+    ],
+    "keywords": [
+      "Data Structures and Algorithms"
+    ],
+    "Programming Language": [
+      "Java"
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3slides/html/",
+    "title": "Presentation Slides for Data Structures & Algorithms",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3slides/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "Presentation slides for use with the OpenDSA CS3 textbook (typically taught at the Junior level) on Data Structures and Algorithms",
+    "author": [
+      "Cliff Shaffer"
+    ],
+    "institution": [
+      "Virginia Tech"
+    ],
+    "keywords": [
+      "Data Structures and Algorithms"
+    ],
+    "Programming Language": [
+      "Java"
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3notes/html/",
+    "title": "Coursenotes for Data Structures & Algorithms",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3notes/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "Coursenotes form of the presentation slides for use with the OpenDSA CS3 textbook (typically taught at the Junior level) on Data Structures and Algorithms",
+    "author": [
+      "Cliff Shaffer"
+    ],
+    "institution": [
+      "Virginia Tech"
+    ],
+    "keywords": [
+      "Data Structures and Algorithms"
+    ],
+    "Programming Language": [
+      "Java"
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS4104/html/",
+    "title": "Senior Algorithms",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS4104/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "A semester textbook for a senior-level course on Theory of Algorithms",
+    "author": [
+      "Cliff Shaffer"
+    ],
+    "institution": [
+      "Virginia Tech"
+    ],
+    "keywords": [
+      "Algorithms"
+    ],
+    "Programming Language": [
+      "Java"
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/Catalog/html/",
+    "title": "OpenDSA Complete Catalog",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/Catalog/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "The official complete catalog of OpenDSA content. This is used for things like generating the OpenDSA items in the SLC catalog.",
+    "author": [
+      "Cliff Shaffer",
+      "Steve Edwards",
+      "Molly Domino",
+      "David Furcy",
+      "Tom Naps",
+      "Mostafa Mohammed",
+      "Susan Rodger",
+      "Margaret Ellis"
+    ],
+    "institution": [
+      "Virginia Tech",
+      "University of Wisconsin-Oshkosh",
+      "Duke University",
+      "University at Buffalo"
+    ],
+    "keywords": [
+      "Algorithms",
+      "Data Structures",
+      "Programming Langugages",
+      "Software Design",
+      "Formal Languages and Automata"
+    ],
+    "Programming Language": [
+      "Java"
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PL/html/",
+    "title": "Programming Languages",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PL/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "A senior-level course on Programming Languages, focused on translation and compilation of programs (in contrast to a course on comparative languges).",
+    "author": [
+      "David Furcy",
+      "Tom Naps"
+    ],
+    "institution": [
+      "University of Wisconsin-Oshkosh"
+    ],
+    "keywords": [
+      "Programming Langugages",
+      "Translators",
+      "Compilers"
+    ],
+    "Programming Language": [
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PIFLA/html/",
+    "title": "CS4104: Formal Languages and Automata",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PIFLA/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "A senior-level course on Formal Language and Automata. Includes significant use of of construction exercises with automated grading, and Programmed Instruction to present signficant portions of the content.",
+    "author": [
+      "Mostafa Mohammed",
+      "Cliff Shaffer",
+      "Susan Rodger"
+    ],
+    "institution": [
+      "Virginia Tech",
+      "Duke University",
+      "University at Buffalo"
+    ],
+    "keywords": [
+      "Formal Languages",
+      "Automata",
+      "Grammars",
+      "State Machines",
+      "Turing Machines"
+    ],
+    "Programming Language": [
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAslides/html/",
+    "title": "Presentation Slides for CS4104: Formal Languages and Automata",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAslides/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "Presentation slides for use with the OpenDSA textbook for Formal Language and Automata.",
+    "author": [
+      "Mostafa Mohammed",
+      "Cliff Shaffer",
+      "Susan Rodger"
+    ],
+    "institution": [
+      "Virginia Tech",
+      "Duke University",
+      "University at Buffalo"
+    ],
+    "keywords": [
+      "Formal Languages",
+      "Automata",
+      "Grammars",
+      "State Machines",
+      "Turing Machines"
+    ],
+    "Programming Language": [
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  },
+  {
+    "catalog_type": "SLCBundle",
+    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAnotes/html/",
+    "title": "Coursenotes for Formal Languages and Automata",
+    "platform_name": "OpenDSA",
+    "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAslides/html/",
+    "license": "https://github.com/OpenDSA/OpenDSA/blob/master/MIT-license.txt",
+    "description": "Coursenotes form of the presentation slides for use with the OpenDSA textbook for Formal Language and Automata.",
+    "author": [
+      "Mostafa Mohammed",
+      "Cliff Shaffer",
+      "Susan Rodger"
+    ],
+    "institution": [
+      "Virginia Tech",
+      "Duke University",
+      "University at Buffalo"
+    ],
+    "keywords": [
+      "Formal Languages",
+      "Automata",
+      "Grammars",
+      "State Machines",
+      "Turing Machines"
+    ],
+    "Programming Language": [
+    ],
+    "NaturalLanguage": [
+      "en"
+    ]
+  }
+]
