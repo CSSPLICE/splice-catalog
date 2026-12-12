@@ -16,8 +16,8 @@
             <svg class="catalog-filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 3v6m6 0v6M7 15v6"/></svg>
             <span id="catalogFiltersLabel">Filters</span>
           </button>
-          <button id="downloadResultsBtn" class="btn btn-primary">
-            Download results
+          <button type="button" id="downloadResultsBtn" class="btn btn-primary" disabled>
+            Download results (<%= (results || []).length %>)
           </button>
           <% if (user && isAdmin) { %>
             <%- include('../partials/catalog-delete-button') %>
