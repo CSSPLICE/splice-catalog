@@ -216,6 +216,7 @@ document.addEventListener('DOMContentLoaded', function () {
       : filterResultsError
         ? 'Results unavailable'
         : `Show ${currentItems.length} results`;
+    syncDownloadButton();
   }
 
   function removeFilter(key, value) {
@@ -303,6 +304,64 @@ document.addEventListener('DOMContentLoaded', function () {
     return set.size === right.length && right.every((id) => set.has(id));
   }
 
+  function catalogDownloadRecords(items) {
+    // Public SLC metadata shared by SLCItemDTO and the submission instructions.
+    const fields = [
+      'catalog_type',
+      'persistentID',
+      'platform_name',
+      'iframe_url',
+      'license',
+      'description',
+      'author',
+      'institution',
+      'keywords',
+      'features',
+      'title',
+      'programming_language',
+      'natural_language',
+      'protocol',
+      'protocol_url',
+    ];
+    return items.map((item) =>
+      Object.fromEntries(
+        fields
+          .filter((field) => field === 'catalog_type' || Object.hasOwn(item, field))
+          .map((field) => [field, field === 'catalog_type' ? 'SLCItem' : item[field]]),
+      ),
+    );
+  }
+
+  function syncDownloadButton() {
+    const button = document.getElementById('downloadResultsBtn');
+    const records = new Map();
+    let unresolved = false;
+    for (const item of currentItems) {
+      const id = numericRecordId(item.id);
+      if (id === null) {
+        unresolved = true;
+        continue;
+      }
+      if (selectedRecordIds.size && !selectedRecordIds.has(id)) continue;
+      if (records.has(id)) {
+        if (JSON.stringify(records.get(id)) !== JSON.stringify(item)) unresolved = true;
+      } else records.set(id, item);
+    }
+    if (selectedRecordIds.size && records.size !== selectedRecordIds.size) unresolved = true;
+
+    button.textContent = selectedRecordIds.size
+      ? `Download selected (${selectedRecordIds.size})`
+      : `Download results (${records.size})`;
+    const unavailable = filterResultsLoading || filterResultsError || (bulkEnabled && busy());
+    button.disabled = unavailable || unresolved;
+    button.title = unresolved
+      ? 'Records could not be resolved reliably. Refresh results before downloading.'
+      : unavailable
+        ? 'Wait for catalog results and pending operations to finish before downloading.'
+        : '';
+    return button.disabled ? null : [...records.values()];
+  }
+
   function currentCriteria() {
     return {
       query: searchInput.value,
@@ -372,6 +431,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function syncBulkControls() {
+    syncDownloadButton();
     if (!bulkEnabled) return;
     const unavailable = busy();
     const pageIds = recordIds(currentItems.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE));
@@ -1431,6 +1491,24 @@ document.addEventListener('DOMContentLoaded', function () {
 
   applyFiltersFromURL();
   initOntologyFilters();
+
+  document.getElementById('downloadResultsBtn').addEventListener('click', () => {
+    const items = syncDownloadButton();
+    if (!items) return;
+    const blob = new Blob([JSON.stringify(catalogDownloadRecords(items), null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'results.json';
+    document.body.appendChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      // Let the browser start consuming the download before releasing its URL.
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+  });
 
   void updateResults(true);
 });
