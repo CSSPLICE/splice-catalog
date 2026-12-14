@@ -1,7 +1,7 @@
 [
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/IntroToSoftwareDesign/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/IntroToSoftwareDesign/html/",
     "title": "CS 1114: Introduction to Software Design",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/IntroToSoftwareDesign/html/",
@@ -26,7 +26,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS2/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS2/html/",
     "title": "CS2: Software Design & Data Structures",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS2/html/",
@@ -51,7 +51,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3/html/",
     "title": "CS3: Data Structures & Algorithms",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3/html/",
@@ -75,7 +75,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3slides/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3slides/html/",
     "title": "Presentation Slides for Data Structures & Algorithms",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3slides/html/",
@@ -99,7 +99,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3notes/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3notes/html/",
     "title": "Coursenotes for Data Structures & Algorithms",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS3notes/html/",
@@ -123,7 +123,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS4104/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS4104/html/",
     "title": "Senior Algorithms",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/CS4104/html/",
@@ -147,7 +147,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/Catalog/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/Catalog/html/",
     "title": "OpenDSA Complete Catalog",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/Catalog/html/",
@@ -185,7 +185,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PL/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PL/html/",
     "title": "Programming Languages",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PL/html/",
@@ -211,7 +211,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PIFLA/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PIFLA/html/",
     "title": "CS4104: Formal Languages and Automata",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/PIFLA/html/",
@@ -242,7 +242,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAslides/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAslides/html/",
     "title": "Presentation Slides for CS4104: Formal Languages and Automata",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAslides/html/",
@@ -273,7 +273,7 @@
   },
   {
     "catalog_type": "SLCBundle",
-    "persisentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAnotes/html/",
+    "persistentID": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAnotes/html/",
     "title": "Coursenotes for Formal Languages and Automata",
     "platform_name": "OpenDSA",
     "url": "https://opendsa-server.cs.vt.edu/OpenDSA/Books/FLAslides/html/",
