@@ -130,6 +130,8 @@ services:
     command: ['nginx', '-g', 'daemon off;']
     volumes:
       - ./certs:/etc/certs
+      - /var/www/acme-challenge:/var/www/certbot:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
       - staticvolume:/collected-static
     ports:
       - 80:80
