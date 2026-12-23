@@ -3,6 +3,8 @@ import { DataSource } from 'typeorm';
 import { slc_item_catalog } from './entities/SLCItemCatalog.js';
 import { slc_tools_catalog } from './entities/SLCToolsCatalog.js';
 import { dataset_catalog } from './entities/DatasetCatalog.js';
+import { slc_bundle_catalog } from './entities/SLCBundleCatalog.js';
+import { bundle_contents } from './entities/BundleContents.js';
 import { OntologyClasses } from './entities/OntologyClass.js';
 import { OntologyRelations } from './entities/OntologyRelation.js';
 import { OntologyAliases } from './entities/OntologyAlias.js';
@@ -37,6 +39,8 @@ export const AppDataSource: DataSource = new DataSource({
     slc_item_catalog,
     slc_tools_catalog,
     dataset_catalog,
+    slc_bundle_catalog,
+    bundle_contents,
     OntologyClasses,
     OntologyRelations,
     OntologyAliases,
