@@ -7,11 +7,14 @@ import catalogRoutes from '../src/routes/catalog.ts';
 import { AppDataSource } from '../src/db/data-source.ts';
 import { slc_item_catalog } from '../src/db/entities/SLCItemCatalog.ts';
 import { meilisearchService } from '../src/services/MeilisearchService.ts';
+import { bundleRelationships } from '../src/services/BundleRelationshipService.ts';
 
 // Real Express routes, validation and MeilisearchService; all persistence and
 // search transport are in memory. No app.ts, DB connection, or real index is used.
 const original = {
   transaction: AppDataSource.transaction,
+  relationshipTransaction: bundleRelationships.transaction,
+  relationshipCleanup: bundleRelationships.removeIncoming,
   repository: AppDataSource.getRepository,
   initialize: AppDataSource.initialize,
   queryRunner: AppDataSource.createQueryRunner,
@@ -21,6 +24,7 @@ const original = {
 };
 let server, base, records, indexed, tasks, events, saves, dbFailure, searchFailure;
 let lockTail, inTransaction, onSave, onWait, onRead, onRemove, onRemoveRequested, onTransactionRequested;
+let onRemoveCommitted;
 
 const clone = (value) => structuredClone(value);
 const entity = (value) => (value ? Object.assign(new slc_item_catalog(), clone(value)) : null);
@@ -97,6 +101,12 @@ before(async () => {
           staged.set(item.id, clone({ ...item }));
           return item;
         },
+        async remove(item, options) {
+          assert.deepEqual(options, { listeners: false });
+          events.push('db:delete');
+          await onRemove?.();
+          staged.delete(item.id);
+        },
       };
       try {
         const result = await callback({
@@ -117,6 +127,16 @@ before(async () => {
       }
     });
   };
+  bundleRelationships.transaction = async (work) => {
+    onRemoveRequested?.();
+    const result = await AppDataSource.transaction(work);
+    onRemoveCommitted?.();
+    return result;
+  };
+  bundleRelationships.removeIncoming = async (_manager, catalog) => {
+    assert.equal(inTransaction, true);
+    assert.equal(catalog, 'SLCItem');
+  };
   AppDataSource.getRepository = (model) => {
     assert.equal(model, slc_item_catalog);
     return {
@@ -126,15 +146,6 @@ before(async () => {
         await onRead?.();
         if (dbFailure === 'reread') throw new Error('Fixture post-commit read failure');
         return entity(records.get(where.id));
-      },
-      async remove(item) {
-        onRemoveRequested?.();
-        return withDatabaseLock(async () => {
-          events.push('db:delete');
-          await onRemove?.();
-          records.delete(item.id);
-          await item.removeFromMeilisearch();
-        });
       },
     };
   };
@@ -205,12 +216,14 @@ beforeEach(() => {
   dbFailure = searchFailure = null;
   lockTail = Promise.resolve();
   inTransaction = false;
-  onSave = onWait = onRead = onRemove = onRemoveRequested = onTransactionRequested = undefined;
+  onSave = onWait = onRead = onRemove = onRemoveRequested = onRemoveCommitted = onTransactionRequested = undefined;
   process.env.baseURL = base;
 });
 
 after(async () => {
   AppDataSource.transaction = original.transaction;
+  bundleRelationships.transaction = original.relationshipTransaction;
+  bundleRelationships.removeIncoming = original.relationshipCleanup;
   AppDataSource.getRepository = original.repository;
   AppDataSource.initialize = original.initialize;
   AppDataSource.createQueryRunner = original.queryRunner;
@@ -636,7 +649,7 @@ test('a concurrent delete waits for an updating row lock, then post-commit synch
     await releaseSave.promise;
   };
   onRemoveRequested = () => deleteWaiting.resolve();
-  onRemove = () => {
+  onRemoveCommitted = () => {
     deleted.resolve();
   };
   const update = post({ title: 'Saved before deletion' });

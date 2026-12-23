@@ -7,10 +7,13 @@ import catalogRoutes from '../src/routes/catalog.ts';
 import { AppDataSource } from '../src/db/data-source.ts';
 import { slc_item_catalog } from '../src/db/entities/SLCItemCatalog.ts';
 import { meilisearchService, MeilisearchService } from '../src/services/MeilisearchService.ts';
+import { bundleRelationships } from '../src/services/BundleRelationshipService.ts';
 
 // No database connection or real search index is used by this suite.
 const original = {
   repository: AppDataSource.getRepository,
+  relationshipTransaction: bundleRelationships.transaction,
+  relationshipCleanup: bundleRelationships.removeIncoming,
   deleteItem: meilisearchService.deleteItem,
   deleteDocument: meilisearchService.deleteDocument,
   baseURL: process.env.baseURL,
@@ -20,18 +23,23 @@ before(async () => {
   AppDataSource.getRepository = (entity) => {
     assert.equal(entity, slc_item_catalog, 'the request body must never select a repository');
     return {
-      async findOneBy(where) {
+      async findOne({ where, lock }) {
+        assert.deepEqual(lock, { mode: 'pessimistic_write' });
         calls.push(['find', where]);
         const record = records.get(where.id);
         return record ? Object.assign(new slc_item_catalog(), record) : null;
       },
-      async remove(item) {
+      async remove(item, options) {
+        assert.deepEqual(options, { listeners: false });
         calls.push(['remove', item.id, item.persistentID]);
         if (databaseFailure) throw new Error('Fixture database failure');
         records.delete(item.id);
-        await item.removeFromMeilisearch();
       },
     };
+  };
+  bundleRelationships.transaction = (work) => work({ getRepository: AppDataSource.getRepository });
+  bundleRelationships.removeIncoming = async (_manager, catalog, [item]) => {
+    calls.push(['membership', catalog, item.id]);
   };
   meilisearchService.deleteItem = async (id) => {
     calls.push(['hook', id]);
@@ -73,6 +81,8 @@ beforeEach(() => {
 });
 after(async () => {
   AppDataSource.getRepository = original.repository;
+  bundleRelationships.transaction = original.relationshipTransaction;
+  bundleRelationships.removeIncoming = original.relationshipCleanup;
   meilisearchService.deleteItem = original.deleteItem;
   meilisearchService.deleteDocument = original.deleteDocument;
   if (original.baseURL === undefined) delete process.env.baseURL;
@@ -147,8 +157,8 @@ test('numeric public ID resolves the entity primary key; exactly one record and 
   assert.deepEqual([...indexed], [41, 43]);
   assert.deepEqual(calls, [
     ['find', { id: 42 }],
+    ['membership', 'SLCItem', 42],
     ['remove', 42, 'https://fixture.test/item/42?a=1#part'],
-    ['hook', 42],
     ['index', 42, true],
   ]);
 });

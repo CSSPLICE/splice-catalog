@@ -1,5 +1,6 @@
 import { meilisearchService } from '../services/MeilisearchService.js';
 import { validate } from 'class-validator';
+import { plainToInstance } from 'class-transformer';
 import { Request, Response } from 'express';
 import { AppDataSource } from '../db/data-source.js';
 import { ResponseUtil } from '../utils/Response.js';
@@ -12,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { In, QueryFailedError, type EntityManager } from 'typeorm';
 import { ValidationResults } from '../db/entities/ValidationResults.js';
 import { SearchController } from './SearchController.js';
+import { bundleRelationships } from '../services/BundleRelationshipService.js';
 import {
   CatalogScopeError,
   catalogFingerprint,
@@ -281,57 +283,54 @@ export class CatalogController {
       }
     }
     try {
-      const result = await this.executeDeletion(
-        () =>
-          AppDataSource.transaction(async (manager) => {
-            const repo = manager.getRepository(slc_item_catalog);
-            // Lock the complete catalog before selected rows. SLC's primary key is
-            // persistentID, not numeric id: force its index so concurrent bulk
-            // requests acquire the same clustered-index scan order, without an
-            // id-index scan/filesort choosing a different acquisition order.
-            // Read only identities here; hydrate metadata only for confirmed IDs.
-            // This current locking read, never a snapshot COUNT, defines coverage.
-            const catalog = await repo
-              .createQueryBuilder('item')
-              .select(['item.persistentID', 'item.id'])
-              .useIndex('PRIMARY')
-              .orderBy('item.persistentID', 'ASC')
-              .setLock('pessimistic_write')
-              .getMany();
-            const items = await repo.find({
-              where: { id: In(ids) },
-              order: { id: 'ASC' },
-              lock: { mode: 'pessimistic_write' },
-            });
-            if (
-              items.length !== plan.records.length ||
-              items.some(
-                (item, index) => catalogFingerprint(recordSnapshot(item)) !== catalogFingerprint(plan.records[index]),
-              )
-            ) {
-              throw new CatalogScopeError(
-                'Confirmed records changed or disappeared. Create a new preview before deleting.',
-                409,
-              );
-            }
-            const blockers = await this.validationBlockers(manager, ids);
-            if (blockers.length)
-              throw new CatalogScopeError('Validation history now prevents deletion. Create a new preview.', 409);
-            if (!plan.requiresAcknowledgement && catalog.length === items.length) {
-              throw new CatalogScopeError(
-                'The selection now covers the entire catalog. Create a new preview and type the acknowledgement.',
-                409,
-              );
-            }
-            if (plan.expiresAt <= Date.now())
-              throw new CatalogScopeError('Confirmation expired while waiting. Create a new preview.', 409);
-            // Database cascades remain active. Suppress only entity listeners for this new bulk workflow;
-            // its search cleanup must follow commit, never run from AfterRemove inside the transaction.
-            await repo.remove(items, { listeners: false });
-          }),
-        ids,
-        true,
-      );
+      await bundleRelationships.transaction(async (manager) => {
+        const repo = manager.getRepository(slc_item_catalog);
+        // Lock the complete catalog before selected rows. SLC's primary key is
+        // persistentID, not numeric id: force its index so concurrent bulk
+        // requests acquire the same clustered-index scan order, without an
+        // id-index scan/filesort choosing a different acquisition order.
+        // Read only identities here; hydrate metadata only for confirmed IDs.
+        // This current locking read, never a snapshot COUNT, defines coverage.
+        const catalog = await repo
+          .createQueryBuilder('item')
+          .select(['item.persistentID', 'item.id'])
+          .useIndex('PRIMARY')
+          .orderBy('item.persistentID', 'ASC')
+          .setLock('pessimistic_write')
+          .getMany();
+        const items = await repo.find({
+          where: { id: In(ids) },
+          order: { id: 'ASC' },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (
+          items.length !== plan.records.length ||
+          items.some(
+            (item, index) => catalogFingerprint(recordSnapshot(item)) !== catalogFingerprint(plan.records[index]),
+          )
+        ) {
+          throw new CatalogScopeError(
+            'Confirmed records changed or disappeared. Create a new preview before deleting.',
+            409,
+          );
+        }
+        const blockers = await this.validationBlockers(manager, ids);
+        if (blockers.length)
+          throw new CatalogScopeError('Validation history now prevents deletion. Create a new preview.', 409);
+        if (!plan.requiresAcknowledgement && catalog.length === items.length) {
+          throw new CatalogScopeError(
+            'The selection now covers the entire catalog. Create a new preview and type the acknowledgement.',
+            409,
+          );
+        }
+        await bundleRelationships.removeIncoming(manager, 'SLCItem', items);
+        if (plan.expiresAt <= Date.now())
+          throw new CatalogScopeError('Confirmation expired while waiting. Create a new preview.', 409);
+        // Database cascades remain active. Suppress only entity listeners for this new bulk workflow;
+        // its search cleanup must follow commit, never run from AfterRemove inside the transaction.
+        await repo.remove(items, { listeners: false });
+      });
+      const result = await this.confirmSearchDeletion(ids, true);
       if (!result.searchSynced)
         return this.searchRecoveryResponse(
           res,
@@ -395,9 +394,8 @@ export class CatalogController {
     });
   }
 
-  /** Shared by individual and bulk deletion: persistence first, then confirmed explicit search cleanup. */
-  private async executeDeletion(remove: () => Promise<unknown>, ids: number[], guardAbsent = false) {
-    await remove();
+  /** Search cleanup always follows the committed individual or bulk deletion. */
+  private async confirmSearchDeletion(ids: number[], guardAbsent = false) {
     try {
       const task = await this.cleanupDeletedIds(ids, guardAbsent);
       return { searchSynced: true, searchTaskUid: task?.taskUid };
@@ -447,37 +445,16 @@ export class CatalogController {
   }
 
   async createCatalogItem(req: Request, res: Response): Promise<Response> {
-    const CatalogData = req.body;
-    switch (CatalogData.catalog_type) {
-      case 'SLCItemCatalog': {
-        const dto = new CreateSLCItemDTO();
-        Object.assign(dto, CatalogData);
-        const err = await validate(dto);
-        if (err.length !== 0) {
-          return ResponseUtil.sendError(res, 'Invalid data', 400, err);
-        }
-        break;
-      }
-      case 'DatasetCatalog': {
-        break;
-      }
-      default: {
-        break;
-      }
-    }
-    const repo = AppDataSource.getRepository(CatalogData.catalog_type);
-    const CatalogItem = repo.create(CatalogData);
-    await repo.save(CatalogItem);
-    if (CatalogData.catalog_type === 'SLCItemCatalog') {
-      try {
-        await meilisearchService.indexCatalogItems([CatalogItem]);
-        console.log('Successfully synced new item to Meilisearch');
-      } catch (err) {
-        console.error('Search Indexing Error:', err);
-      }
+    if (!['SLCItem', 'SLCItemCatalog', 'slc_item_catalog'].includes(req.body?.catalog_type)) {
+      return ResponseUtil.sendError(res, 'Only Content Catalog records are accepted here.', 400, []);
     }
 
-    return ResponseUtil.sendResponse(res, CatalogItem, 201);
+    const dto = plainToInstance(CreateSLCItemDTO, { ...req.body, catalog_type: 'SLCItem' });
+    const errors = await validate(dto, { whitelist: true });
+    if (errors.length) return ResponseUtil.sendError(res, 'Invalid data', 400, errors);
+    const repo = AppDataSource.getRepository(slc_item_catalog);
+    const item = await repo.save(repo.create(dto));
+    return ResponseUtil.sendResponse(res, item, 201);
   }
 
   async deleteCatalogItem(req: Request, res: Response): Promise<Response> {
@@ -486,14 +463,15 @@ export class CatalogController {
       return res.status(400).json({ success: false, message: 'Invalid catalog item ID.' });
     }
     try {
-      const repo = AppDataSource.getRepository(slc_item_catalog);
-      const item = await repo.findOneBy({ id: numericId });
-      if (!item) {
-        return res.status(404).json({ success: false, message: 'This catalog item no longer exists.' });
-      }
-      const title = item.title;
-      // Keep this workflow's existing AfterRemove listener and HTTP response contract.
-      const result = await this.executeDeletion(() => repo.remove(item), [numericId]);
+      const title = await bundleRelationships.transaction(async (manager) => {
+        const repo = manager.getRepository(slc_item_catalog);
+        const item = await repo.findOne({ where: { id: numericId }, lock: { mode: 'pessimistic_write' } });
+        if (!item) throw new CatalogScopeError('This catalog item no longer exists.', 404);
+        await bundleRelationships.removeIncoming(manager, 'SLCItem', [item]);
+        await repo.remove(item, { listeners: false });
+        return item.title;
+      });
+      const result = await this.confirmSearchDeletion([numericId]);
       if (!result.searchSynced) {
         return res.status(502).json({
           success: false,
@@ -505,6 +483,9 @@ export class CatalogController {
       }
       return res.json({ success: true, deleted: true, id: numericId, message: `Deleted “${title}”.` });
     } catch (error) {
+      if (error instanceof CatalogScopeError) {
+        return res.status(error.status).json({ success: false, message: error.message });
+      }
       console.error('Catalog Deletion Error:', error);
       return res
         .status(500)

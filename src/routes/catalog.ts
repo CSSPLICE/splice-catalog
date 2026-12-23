@@ -11,7 +11,7 @@ const searchController = new SearchController();
 
 router.get('/super-search', (req, res) => searchController.searchCatalog(req, res));
 
-router.post('/', catalogController.createCatalogItem);
+router.post('/', checkRole(roles.admin), requireCatalogMutation('Creation'), catalogController.createCatalogItem);
 
 router.get(
   '/item/:id/edit',

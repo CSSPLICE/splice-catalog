@@ -16,6 +16,7 @@ import { dataset_catalog } from '../src/db/entities/DatasetCatalog.ts';
 import { UsageEvent } from '../src/db/entities/UsageEvent.ts';
 import { HistoricalUsage } from '../src/db/entities/HistoricalUsage.ts';
 import { meilisearchService } from '../src/services/MeilisearchService.ts';
+import { bundleRelationships } from '../src/services/BundleRelationshipService.ts';
 
 const deferred = () => {
   let resolve;
@@ -64,6 +65,7 @@ test(
       ['transaction', 'getRepository', 'createQueryRunner', 'initialize'].map((key) => [key, AppDataSource[key]]),
     );
     const originalManagerRepo = AppDataSource.manager.getRepository;
+    const originalRelationshipTransaction = bundleRelationships.transaction;
     const searchOriginal = new Map();
     let admin, db, controller, hooks, searchCalls, transactions;
     const req = (body, owner = 'fixture-admin') => ({ body, oidc: { user: { sub: owner } } });
@@ -178,6 +180,8 @@ test(
         };
         return typeof isolationOrWork === 'string' ? db.transaction(isolationOrWork, run) : db.transaction(run);
       };
+      // Drive the existing InnoDB race fixtures directly. The Bundle suite exercises the named lock end to end.
+      bundleRelationships.transaction = (work) => AppDataSource.transaction(work);
       for (const method of ['deleteDocument', 'deleteDocuments', 'deleteItem']) {
         searchOriginal.set(method, meilisearchService[method]);
         meilisearchService[method] = async (value) => {
@@ -638,6 +642,7 @@ test(
       }
     } finally {
       Object.assign(AppDataSource, original);
+      bundleRelationships.transaction = originalRelationshipTransaction;
       AppDataSource.manager.getRepository = originalManagerRepo;
       for (const [key, value] of searchOriginal) meilisearchService[key] = value;
       if (db?.isInitialized) await db.destroy();

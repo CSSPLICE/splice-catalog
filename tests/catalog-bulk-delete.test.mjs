@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { once } from 'node:events';
 import express from 'express';
 import catalogRoutes from '../src/routes/catalog.ts';
+import { bundleRelationships } from '../src/services/BundleRelationshipService.ts';
 import { CatalogController } from '../src/controllers/CatalogController.ts';
 import { AppDataSource } from '../src/db/data-source.ts';
 import { slc_item_catalog } from '../src/db/entities/SLCItemCatalog.ts';
@@ -15,6 +16,8 @@ import { meilisearchService } from '../src/services/MeilisearchService.ts';
 const original = {
   repository: AppDataSource.getRepository,
   transaction: AppDataSource.transaction,
+  relationshipTransaction: bundleRelationships.transaction,
+  relationshipCleanup: bundleRelationships.removeIncoming,
   managerRepository: AppDataSource.manager.getRepository,
   initialize: AppDataSource.initialize,
   queryRunner: AppDataSource.createQueryRunner,
@@ -239,6 +242,11 @@ before(async () => {
       }
     });
   };
+  bundleRelationships.transaction = (work) => AppDataSource.transaction(work);
+  bundleRelationships.removeIncoming = async (_manager, catalog) => {
+    assert.equal(transactionMode, 'delete');
+    assert.equal(catalog, 'SLCItem');
+  };
   const submit = async (ids) => {
     assert.equal(transactionMode, 'cleanup', 'bulk search cleanup holds absence locks, after the deletion commit');
     events.push(['search:submit', ids]);
@@ -328,6 +336,8 @@ beforeEach(() => {
 after(async () => {
   AppDataSource.getRepository = original.repository;
   AppDataSource.transaction = original.transaction;
+  bundleRelationships.transaction = original.relationshipTransaction;
+  bundleRelationships.removeIncoming = original.relationshipCleanup;
   AppDataSource.manager.getRepository = original.managerRepository;
   AppDataSource.initialize = original.initialize;
   AppDataSource.createQueryRunner = original.queryRunner;

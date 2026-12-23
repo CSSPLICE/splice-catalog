@@ -3,7 +3,7 @@ import { roles } from './middleware.js';
 
 // Share deletion's AJAX JSON/origin checks with editing. Never trust Host or
 // forwarded headers to establish the application's configured origin.
-export function requireCatalogMutation(operation: 'Deletion' | 'Update') {
+export function requireCatalogMutation(operation: 'Deletion' | 'Update' | 'Creation') {
   return (req: Request, res: Response, next: NextFunction) => {
     res.set('Cache-Control', 'no-store');
     const rolesClaim = req.oidc?.user?.['https://roles'];

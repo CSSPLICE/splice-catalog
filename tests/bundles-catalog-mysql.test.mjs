@@ -1,29 +1,17 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
 import test from 'node:test';
-import mysql from 'mysql2/promise';
-import { DataSource } from 'typeorm';
-import { AppDataSource } from '../src/db/data-source.ts';
 import { bundle_contents } from '../src/db/entities/BundleContents.ts';
 import { slc_bundle_catalog } from '../src/db/entities/SLCBundleCatalog.ts';
-import { slc_item_catalog } from '../src/db/entities/SLCItemCatalog.ts';
 import { CreateBundlesCatalog1798041600000 } from '../src/db/migrations/1798041600000-CreateBundlesCatalog.ts';
-import { bundleFixtures, bundleMetadata, contentMetadata, membershipFixtures } from './fixtures/bundles-catalog.mjs';
+import { bundleFixtures, bundleMetadata, membershipFixtures } from './fixtures/bundles-catalog.mjs';
+import { bundlesMysql, bundlesMysqlEnabled, seedBundleTestContent as seedContent } from './helpers/bundles-mysql.mjs';
 
-const enabled = process.env.BUNDLES_TEST_MYSQL === 'disposable';
 const bundleMigration = CreateBundlesCatalog1798041600000;
 const catalogTables = ['slc_item_catalog', 'slc_tools_catalog', 'dataset_catalog'];
 
 function mysqlError(code) {
   return (error) => error.driverError?.code === code;
-}
-
-async function seedContent(db) {
-  // Keep this fixture's catalog write local to MySQL, with no Content search listener.
-  await db.createQueryBuilder().insert().into(slc_item_catalog).values(contentMetadata).callListeners(false).execute();
-  return db.getRepository(slc_item_catalog).findOneByOrFail({ persistentID: contentMetadata.persistentID });
 }
 
 async function seedBundleGraph(db, content) {
@@ -60,53 +48,11 @@ async function catalogSnapshot(db) {
 
 test(
   'Bundles catalog migrations and relationships in disposable MySQL',
-  { skip: !enabled, timeout: 120_000 },
+  { skip: !bundlesMysqlEnabled, timeout: 120_000 },
   async (t) => {
-    const port = Number(process.env.BUNDLES_TEST_MYSQL_PORT);
-    assert.ok(Number.isInteger(port) && port > 1024 && port <= 65535 && port !== 3306, 'Use a dedicated MySQL port');
-    const connection = {
-      host: '127.0.0.1',
-      port,
-      user: 'root',
-      password: process.env.BUNDLES_TEST_MYSQL_PASSWORD ?? '',
-    };
-    const admin = await mysql.createConnection(connection);
-    t.after(() => admin.end());
-    const [[{ version }]] = await admin.query('SELECT VERSION() AS version');
-    assert.match(version, /^8\./);
-    t.diagnostic(`MySQL ${version}`);
-
-    const migrationDir = new URL('../src/db/migrations/', import.meta.url);
-    const files = (await readdir(migrationDir)).filter((file) => file.endsWith('.ts'));
-    const migrations = (await Promise.all(files.map((file) => import(new URL(file, migrationDir))))).flatMap(
-      Object.values,
-    );
+    const { migrations, openSchema } = await bundlesMysql(t);
     assert.ok(migrations.includes(bundleMigration));
     const baseline = migrations.filter((migration) => migration !== bundleMigration);
-
-    async function openSchema(testContext, schemaMigrations) {
-      const database = `splice_bundles_${randomBytes(8).toString('hex')}`;
-      await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
-      const db = new DataSource({
-        type: 'mysql',
-        ...connection,
-        username: connection.user,
-        database,
-        charset: 'utf8mb4',
-        entities: AppDataSource.options.entities,
-        migrations: schemaMigrations,
-        synchronize: false,
-      });
-      testContext.after(async () => {
-        try {
-          if (db.isInitialized) await db.destroy();
-        } finally {
-          await admin.query(`DROP DATABASE \`${database}\``);
-        }
-      });
-      await db.initialize();
-      return db;
-    }
 
     await t.test('migrates a fresh schema and enforces Bundle storage rules', async (t) => {
       const db = await openSchema(t, migrations);
