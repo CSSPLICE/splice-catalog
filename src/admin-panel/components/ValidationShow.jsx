@@ -13,10 +13,10 @@ import { constraintRecordPresentation, constraintJobLinks } from './validationCo
 
 const jobGroups = [
   { id: 'basic', title: 'Job Information', fields: ['id', 'catalog_type', 'submitted_at', 'url'] },
-  { id: 'processing', title: 'Processing Results', fields: ['status', 'total', 'processed', 'saved', 'updated'] },
+  { id: 'processing', title: 'Processing Results', fields: ['status', 'total', 'processed', 'saved', 'updated', 'rejected', 'warnings'] },
 ];
 const constraintGroups = [
-  { id: 'basic', title: 'Record Information', fields: ['id', 'persistentID', 'property'] },
+  { id: 'basic', title: 'Record Information', fields: ['id', 'catalog_type', 'record_number', 'persistentID', 'property'] },
   { id: 'findings', title: 'Stored Findings', fields: ['constraints'] },
   { id: 'job', title: 'Associated Job', fields: ['job_id', 'job'] },
 ];
@@ -48,7 +48,7 @@ export default function ValidationShow(props) {
         </CopyableValue>
       );
     if (job && path === 'id') return <CopyableValue value={String(value ?? record.id)} label="Job ID" />;
-    if (job && path === 'catalog_type') return <span>{jobCatalogName(value)}</span>;
+    if (path === 'catalog_type') return <span>{jobCatalogName(value)}</span>;
     if (job && path === 'status')
       return (
         <>

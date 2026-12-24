@@ -3,6 +3,18 @@ import { constraintFindings, constraintRecordPresentation } from './validationCo
 import { jobCatalogName } from './validationJobs';
 
 const presentations = {
+  slc_bundle_catalog: {
+    singular: 'Bundle',
+    plural: 'Bundles',
+    button: 'Bundle',
+    buttons: 'Bundles',
+    consequence: 'Affected incoming memberships are removed. Child records remain in their catalogs.',
+    columns: [
+      { key: 'title', label: 'Title' },
+      { key: 'persistentID', label: 'Persistent ID' },
+      { key: 'type', label: 'Type' },
+    ],
+  },
   SearchAlias: {
     singular: 'search alias',
     plural: 'search aliases',

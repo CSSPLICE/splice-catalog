@@ -4,9 +4,20 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 const measurements = [];
 const directory = process.env.ADMIN_LIST_SCROLL_ARTIFACTS || '/private/tmp/splice-admin-pagination';
 
+export function syntheticDatasetRows() {
+  return Array.from({ length: 49 }, (_, index) => ({
+    id: index + 1,
+    title: index % 5 ? null : `Synthetic Dataset ${index + 1}`,
+    dataset_name: index % 4 ? `Synthetic legacy name ${index + 1}` : null,
+    resource_url: `https://example.test/dataset/${index + 1}`,
+    rights: index % 3 === 0 ? '0' : index % 3 === 1 ? 'CC BY 4.0' : null,
+  }));
+}
+
 export async function checkCatalogScroll({ t, page, config, rows, open, ready, setDelay }) {
   const original = structuredClone(rows);
-  const datasets = JSON.parse(await readFile(process.env.ADMIN_DATASET_LOCAL_SNAPSHOT || 'data/datasets.json', 'utf8'));
+  const source = process.env.ADMIN_DATASET_LOCAL_SNAPSHOT;
+  const datasets = source ? JSON.parse(await readFile(source, 'utf8')) : syntheticDatasetRows();
   const fixture =
     config.key === 'dataset'
       ? datasets.map((row, index) => ({

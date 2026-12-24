@@ -26,6 +26,7 @@ test(
       const { slc_item_catalog } = await import('../src/db/entities/SLCItemCatalog.ts');
       const { slc_tools_catalog } = await import('../src/db/entities/SLCToolsCatalog.ts');
       const { dataset_catalog } = await import('../src/db/entities/DatasetCatalog.ts');
+      const { slc_bundle_catalog } = await import('../src/db/entities/SLCBundleCatalog.ts');
       const { checkRole } = await import('../src/middleware/middleware.ts');
       await AppDataSource.buildMetadatas();
       AppDataSource.createQueryRunner = () => {
@@ -33,11 +34,12 @@ test(
       };
       let calls = [],
         failures = new Set(),
-        values = { content: 12487, tools: 1263, dataset: 537 };
+        values = { content: 12487, tools: 1263, dataset: 537, bundles: 14 };
       for (const [key, model] of Object.entries({
         content: slc_item_catalog,
         tools: slc_tools_catalog,
         dataset: dataset_catalog,
+        bundles: slc_bundle_catalog,
       })) {
         model.count = async () => {
           calls.push(key);
@@ -95,11 +97,11 @@ test(
         'data handler exposes only actual counts, including legitimate zero, with independent failures',
         async () => {
           assert.deepEqual(await api.dashboard({ oidc: authenticated }, response()), { counts: values });
-          assert.deepEqual(calls.sort(), ['content', 'dataset', 'tools']);
+          assert.deepEqual(calls.sort(), ['bundles', 'content', 'dataset', 'tools']);
           values.content = 0;
           assert.equal((await api.dashboard({ oidc: authenticated }, response())).counts.content, 0);
           values.content = 12487;
-          for (const failed of ['content', 'tools', 'dataset']) {
+          for (const failed of ['content', 'tools', 'dataset', 'bundles']) {
             failures = new Set([failed]);
             const data = await api.dashboard({ oidc: authenticated }, response());
             assert.deepEqual(data.counts, { ...values, [failed]: null });
@@ -117,6 +119,8 @@ test(
           );
           assert.equal(admin.findResource(id).decorate().actions.new.isAccessible({}), true);
         }
+        for (const action of ['new', 'edit', 'delete', 'bulkDelete'])
+          assert.equal(admin.findResource('slc_bundle_catalog').decorate().actions[action].isAccessible({}), false);
         assert.equal(admin.options.branding.withMadeWithLove, false);
         const expectedComponents = {
           ActionButton: 'NativeActionButton',
@@ -128,6 +132,8 @@ test(
           SidebarResourceSection: 'SidebarResourceSection',
           SpliceAliasForm: 'SearchAliasForm',
           SpliceAliasShow: 'SearchAliasShow',
+          SpliceBundleForm: 'BundleForm',
+          SpliceBundleShow: 'BundleShow',
           SpliceContentForm: 'ContentForm',
           SpliceContentShow: 'ContentShow',
           SpliceDashboard: 'Dashboard',
@@ -212,6 +218,7 @@ test(
             '/admin/resources/slc_tools_catalog/actions/new',
             '/datasetcatalog/',
             '/admin/resources/dataset_catalog/actions/new',
+            '/admin/resources/slc_bundle_catalog',
           ],
         );
         assert.deepEqual(await page.$$eval('.splice-admin-tool', (links) => links.map((a) => a.getAttribute('href'))), [
@@ -223,7 +230,7 @@ test(
         const sidebarLinks = await page.$$eval('.splice-admin-navigation a', (links) =>
           links.map((a) => [a.textContent.trim(), a.getAttribute('href')]),
         );
-        assert.equal(sidebarLinks.length, 13);
+        assert.equal(sidebarLinks.length, 14);
         assert.ok(
           sidebarLinks.some(
             ([name, href]) => name === 'Content Catalog' && href === '/admin/resources/slc_item_catalog',
@@ -280,6 +287,7 @@ test(
           '12,487 records',
           'Unavailable',
           '537 records',
+          '14 records',
         ]);
         failures.clear();
         const failApi = (req) =>
@@ -292,6 +300,7 @@ test(
         page.on('request', failApi);
         await open();
         assert.deepEqual(await page.$$eval('.splice-admin-count', (els) => els.map((el) => el.textContent.trim())), [
+          'Unavailable',
           'Unavailable',
           'Unavailable',
           'Unavailable',

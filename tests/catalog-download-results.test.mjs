@@ -238,18 +238,14 @@ test(
     const { slc_tools_catalog } = await import('../src/db/entities/SLCToolsCatalog.ts');
     const { dataset_catalog } = await import('../src/db/entities/DatasetCatalog.ts');
     const { ValidationJob } = await import('../src/db/entities/ValidationJob.ts');
+    const { ValidationJobConstraint } = await import('../src/db/entities/ValidationJobConstraint.ts');
+    const { BundleContentReconciliation } = await import('../src/db/entities/BundleContentReconciliation.ts');
     const { ValidationResults } = await import('../src/db/entities/ValidationResults.ts');
-    const { ViewController } = await import('../src/controllers/ViewController.ts');
-    const { checkRole } = await import('../src/middleware/middleware.ts');
+    const { default: viewRoutes } = await import('../src/routes/view.ts');
     const { default: express } = await import('express');
-    const { default: multer } = await import('multer');
     const { once } = await import('node:events');
-    const { mkdtemp, rm } = await import('node:fs/promises');
-    const { tmpdir } = await import('node:os');
-    const { join } = await import('node:path');
-    const directory = await mkdtemp(join(tmpdir(), 'splice-download-upload-'));
     const originals = Object.fromEntries(
-      ['getRepository', 'initialize', 'createQueryRunner'].map((key) => [key, AppDataSource[key]]),
+      ['getRepository', 'initialize', 'createQueryRunner', 'transaction'].map((key) => [key, AppDataSource[key]]),
     );
     const ownRepository = Object.getOwnPropertyDescriptor(slc_item_catalog, 'getRepository');
     let server,
@@ -276,31 +272,37 @@ test(
         if (model === slc_item_catalog) return itemsRepository;
         if (model === ValidationJob)
           return {
+            create: (job) => job,
+            insert: async () => {},
             save: async (job) => {
               finishJob(structuredClone(job));
               return job;
             },
           };
+        if (model === ValidationJobConstraint) return { create: (constraint) => constraint };
+        if (model === BundleContentReconciliation) return { find: async () => [] };
         if ([slc_tools_catalog, dataset_catalog, ValidationResults].includes(model))
           return { create: forbidden, save: forbidden };
         return forbidden();
       };
+      AppDataSource.transaction = async (work) => work({ getRepository: AppDataSource.getRepository });
       slc_item_catalog.getRepository = () => itemsRepository;
       const app = express();
       app.use((req, _res, next) => {
-        req.oidc = { isAuthenticated: () => true, user: { 'https://roles': ['contributor'] } };
+        req.oidc = { isAuthenticated: () => true, user: { sub: 'fixture-uploader', 'https://roles': ['contributor'] } };
         next();
       });
       app.head('/resource', (_req, res) => res.sendStatus(204));
-      app.post(
-        '/upload',
-        checkRole('contributor'),
-        multer({ dest: directory }).single('file'),
-        new ViewController().uploadPost,
-      );
+      app.use(viewRoutes);
       server = app.listen(0, '127.0.0.1');
       await once(server, 'listening');
       const base = `http://127.0.0.1:${server.address().port}`;
+      const originalOrigin = process.env.baseURL;
+      process.env.baseURL = base;
+      t.after(() => {
+        if (originalOrigin === undefined) delete process.env.baseURL;
+        else process.env.baseURL = originalOrigin;
+      });
       const first = completeMetadata(9),
         second = completeMetadata(2);
       for (const item of [first, second]) {
@@ -328,12 +330,14 @@ test(
           const exported = exportRecords(records);
           const form = new FormData();
           form.append('file', new Blob([JSON.stringify(exported)], { type: 'application/json' }), 'results.json');
-          const response = await fetch(base + '/upload', { method: 'POST', body: form, redirect: 'manual' });
+          const response = await fetch(base + '/upload', {
+            method: 'POST', body: form, redirect: 'manual', headers: { origin: base },
+          });
           assert.equal(response.status, 303);
           assert.match(response.headers.get('location'), /^\/review\/[\w-]+$/);
           const job = await terminal;
           assert.equal(job.status, 'complete');
-          assert.equal(job.catalog_type, records.length ? 'SLCItem' : undefined);
+          assert.equal(job.catalog_type, records.length ? 'SLCItem' : null);
           assert.equal(job.total, records.length);
           assert.equal(job.processed, records.length);
           assert.equal(job.saved, expectedSaved);
@@ -351,7 +355,6 @@ test(
       Object.assign(AppDataSource, originals);
       if (ownRepository) Object.defineProperty(slc_item_catalog, 'getRepository', ownRepository);
       else delete slc_item_catalog.getRepository;
-      await rm(directory, { recursive: true, force: true });
     }
   },
 );

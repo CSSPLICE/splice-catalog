@@ -1,7 +1,7 @@
 import { Entity, PrimaryColumn, Column, CreateDateColumn, OneToMany, BaseEntity } from 'typeorm';
 import { ValidationJobConstraint } from './ValidationJobConstraint.js';
 
-export type CatalogType = 'SLCItem' | 'SLCToolsCatalog' | 'DatasetCatalog';
+export type CatalogType = 'SLCItem' | 'SLCToolsCatalog' | 'DatasetCatalog' | 'SLCBundle';
 
 export type ValidationJobStatus = 'processing' | 'failed' | 'complete';
 
@@ -14,7 +14,10 @@ export class ValidationJob extends BaseEntity {
   submitted_at!: Date;
 
   @Column({ type: 'varchar', length: 64, nullable: true })
-  catalog_type?: CatalogType;
+  catalog_type?: CatalogType | 'mixed' | null;
+
+  @Column({ type: 'text', nullable: true, select: false })
+  submitted_by?: string | null;
 
   @Column({ type: 'int', default: 0 })
   total!: number;
@@ -27,6 +30,12 @@ export class ValidationJob extends BaseEntity {
 
   @Column({ type: 'int', default: 0 })
   processed!: number;
+
+  @Column({ type: 'int', nullable: true })
+  rejected!: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  warnings!: number | null;
 
   @Column({
     type: 'enum',

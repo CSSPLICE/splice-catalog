@@ -195,6 +195,8 @@ test(
           'SidebarResourceSection',
           'SpliceAliasForm',
           'SpliceAliasShow',
+          'SpliceBundleForm',
+          'SpliceBundleShow',
           'SpliceContentForm',
           'SpliceContentShow',
           'SpliceDashboard',

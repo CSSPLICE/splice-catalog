@@ -11,14 +11,19 @@ export default function ValidationConstraintListValue({ record, property, where 
   const show = record.recordActions.find(({ name }) => name === 'show');
   if (property.path === 'persistentID') {
     const reference = constraintRecordPresentation(record);
+    const input = record.params.record_number;
+    const catalog = record.params.catalog_type || 'Unknown catalog';
+    if (input != null && !reference.href) {
+      return <span title={reference.title}>{catalog} · #{input} · {reference.text}</span>;
+    }
     return reference.href ? (
       <Link
         to={reference.href}
         className="splice-admin-list-value"
         title={reference.title}
-        aria-label={`View Content record ${reference.text}; historical reference ${reference.title}`}
+        aria-label={`View ${catalog === 'SLCBundle' ? 'Bundle' : 'Content'} record ${reference.text}; historical reference ${reference.title}`}
       >
-        {reference.text}
+        {input == null ? reference.text : `${catalog === 'SLCBundle' ? 'Bundle' : 'Content'} · #${input} · ${reference.text}`}
       </Link>
     ) : (
       <span className="splice-admin-list-value" title={reference.title}>

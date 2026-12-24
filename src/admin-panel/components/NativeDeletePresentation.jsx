@@ -32,6 +32,20 @@ export default function NativeDeletePresentation({ deletion, resource }) {
           label={`${count} selected ${count === 1 ? name : plural}`}
         />
       )}
+      {target.incoming && (
+        <section className="splice-bundle-incoming-preview">
+          <h3>Affected incoming memberships ({target.incomingCount})</h3>
+          {target.incoming.length ? (
+            <ul>{target.incoming.map((row) => (
+              <li key={`${row.parentId}:${row.position}`}>
+                <strong>{row.parentTitle}</strong> · Member {row.position + 1}
+                <div>{row.parentPersistentID} → {row.targetPersistentID}</div>
+              </li>
+            ))}</ul>
+          ) : <p>No incoming memberships will be removed.</p>}
+          {target.incoming.length < target.incomingCount && <p>Showing the first {target.incoming.length} memberships.</p>}
+        </section>
+      )}
     </ResourceDeleteConfirmation>
   );
 }

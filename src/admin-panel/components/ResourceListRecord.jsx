@@ -17,6 +17,7 @@ import { isValidationJobList, jobRecordLinks } from './validationJobs';
 import { isValidationConstraintList, constraintJobLinks } from './validationConstraints';
 import { isSearchAliasList } from './searchAliases';
 import ResourceRowActions from './ResourceRowActions';
+import { bundleResourceId } from './bundleAdmin';
 
 export default function ResourceListRecord(props) {
   if (
@@ -40,6 +41,7 @@ function ListRecord({ resource, record, actionPerformed, isLoading, onSelect, is
   const menu = useRef(null);
   const rowNumber = useContext(ResourceListContext).get(String(record.id));
   const catalog = catalogDescriptor(resource);
+  const bundles = resource.id === bundleResourceId;
   const aliases = isSearchAliasList(resource);
   const jobs = isValidationJobList(resource);
   const constraints = isValidationConstraintList(resource);
@@ -95,7 +97,7 @@ function ListRecord({ resource, record, actionPerformed, isLoading, onSelect, is
         {(catalog ? canView || edit : record.recordActions.length > 0) && (
           <ResourceRowActions recordId={record.id} menuRef={menu}>
             {(catalog
-              ? record.recordActions.filter(({ name }) => ['show', 'edit'].includes(name))
+              ? record.recordActions.filter(({ name }) => ['show', 'edit'].includes(name) || bundles && name === 'delete')
               : record.recordActions.filter(({ name }) => name === 'show')
             ).map((action) => (
               <ActionButton
@@ -106,13 +108,13 @@ function ListRecord({ resource, record, actionPerformed, isLoading, onSelect, is
                 actionPerformed={actionPerformed}
               >
                 <a>
-                  <Icon icon={catalog ? (action.name === 'show' ? 'Eye' : 'Edit') : action.icon} />
+                  <Icon icon={catalog ? (action.name === 'show' ? 'Eye' : action.name === 'edit' ? 'Edit' : 'Trash2') : action.icon} />
                   {jobs
                     ? 'View Job'
                     : catalog
                       ? action.name === 'show'
                         ? 'View'
-                        : 'Edit'
+                        : action.name === 'edit' ? 'Edit' : 'Delete'
                       : aliases
                         ? 'View'
                         : 'View Details'}

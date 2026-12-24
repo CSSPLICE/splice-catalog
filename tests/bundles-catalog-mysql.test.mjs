@@ -52,13 +52,14 @@ test(
   async (t) => {
     const { migrations, openSchema } = await bundlesMysql(t);
     assert.ok(migrations.includes(bundleMigration));
-    const baseline = migrations.filter((migration) => migration !== bundleMigration);
+    const baseline = migrations.filter((migration) => Number(migration.name.slice(-13)) < 1798041600000);
+    const phase3Migrations = [...baseline, bundleMigration];
 
     await t.test('migrates a fresh schema and enforces Bundle storage rules', async (t) => {
       const db = await openSchema(t, migrations);
       const applied = await db.runMigrations();
       assert.equal(applied.length, migrations.length);
-      assert.equal(applied.at(-1).name, bundleMigration.name);
+      assert.ok(applied.some(({ name }) => name === bundleMigration.name));
       const bundles = db.getRepository(slc_bundle_catalog);
       const memberships = db.getRepository(bundle_contents);
       assert.equal(await bundles.count(), 0);
@@ -236,7 +237,7 @@ test(
         const before = await catalogSnapshot(db);
 
         await db.destroy();
-        db.setOptions({ migrations });
+        db.setOptions({ migrations: phase3Migrations });
         await db.initialize();
         assert.deepEqual(
           (await db.runMigrations()).map(({ name }) => name),

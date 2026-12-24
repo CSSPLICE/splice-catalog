@@ -1,7 +1,13 @@
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, Index, BaseEntity } from 'typeorm';
 import type { ValidationJob } from './ValidationJob.js';
 
-export type Severity = 'error' | 'warning' | 'notice';
+import type { CatalogType } from './ValidationJob.js';
+
+export type Severity = 'error' | 'heavy-warning' | 'light-warning' | 'warning' | 'notice';
+
+export function isWarning(severity: Severity) {
+  return severity === 'warning' || severity === 'heavy-warning' || severity === 'light-warning';
+}
 
 export interface RichConstraint {
   message: string;
@@ -16,6 +22,12 @@ export class ValidationJobConstraint extends BaseEntity {
   @Index()
   @Column({ type: 'varchar', length: 255 })
   persistentID!: string;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  catalog_type!: CatalogType | null;
+
+  @Column({ type: 'int', nullable: true })
+  record_number!: number | null;
 
   @Column({ type: 'varchar', length: 255 })
   property!: string;

@@ -1,11 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Button, Icon } from '@adminjs/design-system';
+import { Button, Icon, Table, TableBody } from '@adminjs/design-system';
 import { ActionButton, Breadcrumbs, RecordsTable, useFilterDrawer, useSelectedRecords, useTranslation } from 'adminjs';
 import useNativeDeletion, { NativeDeletionContext } from './useNativeDeletion';
 import NativeDeletePresentation from './NativeDeletePresentation';
 import { nativeDeletionPresentation } from './nativeDeletionPresentation';
 import ResourceListPagination from './ResourceListPagination';
+import ResourceListTableHeader from './ResourceListTableHeader';
 import { ResourceListContext } from './ResourceListContext';
 import useCatalogListRecords from './useCatalogListRecords';
 import useCatalogDeletion, { CatalogDeletionContext } from './useCatalogDeletion';
@@ -70,6 +71,8 @@ function ResourceListContent({ resource, action, search }) {
   const filteredJob = new URLSearchParams(search).get('filters.job_id');
   const create = resource.resourceActions.find(({ name }) => name === 'new');
   const hasBulkActions = records.some((record) => record.bulkActions.length > 0);
+  const filtered = [...new URLSearchParams(search).keys()].some((key) => key.startsWith('filters.'));
+  const listUnavailable = stale && !records.length;
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     const ids = query.get('refresh') ? [] : (query.get('recordIds') || '').split(',');
@@ -143,10 +146,12 @@ function ResourceListContent({ resource, action, search }) {
             <span>Record ID: {deletion.feedback.id}</span>
           </div>
         )}
-        {stale && (
+        {stale && !loading && (
           <div className="splice-admin-list-stale" role="alert">
-            <strong>List refresh failed — displayed records may be stale.</strong>
-            <p>Refresh the list before another deletion. No deletion request will be retried.</p>
+            <strong>
+              {listUnavailable ? 'Could not load records.' : 'List refresh failed — displayed records may be stale.'}
+            </strong>
+            <p>Use Refresh List to try again.</p>
           </div>
         )}
         {(stale || deletion.feedback) && (
@@ -169,11 +174,17 @@ function ResourceListContent({ resource, action, search }) {
           <div className="splice-admin-list-summary" role="status" aria-live="polite">
             <strong>
               <Icon icon="Layers" />{' '}
-              {loading ? 'Loading records…' : `${total.toLocaleString()} ${total === 1 ? 'record' : 'records'}`}
+              {loading
+                ? 'Loading records…'
+                : listUnavailable
+                  ? 'Records unavailable'
+                  : `${total.toLocaleString()} ${total === 1 ? 'record' : 'records'}`}
             </strong>
-            <span>
-              Showing {start.toLocaleString()}–{end.toLocaleString()} of {total.toLocaleString()} records
-            </span>
+            {!listUnavailable && (!loading || records.length > 0) && (
+              <span>
+                Showing {start.toLocaleString()}–{end.toLocaleString()} of {total.toLocaleString()} records
+              </span>
+            )}
           </div>
           <p className="splice-admin-list-scroll-hint" id="splice-list-scroll-hint">
             Scroll the table to see all columns and actions.
@@ -190,17 +201,37 @@ function ResourceListContent({ resource, action, search }) {
               <ResourceListContext.Provider
                 value={new Map(records.map((record, index) => [String(record.id), (page - 1) * perPage + index + 1]))}
               >
-                <RecordsTable
-                  resource={resource}
-                  records={records}
-                  isLoading={loading}
-                  direction={direction}
-                  sortBy={sortBy}
-                  actionPerformed={() => refreshList()}
-                  selectedRecords={selectedRecords}
-                  onSelect={hasBulkActions ? handleSelect : undefined}
-                  onSelectAll={hasBulkActions ? handleSelectAll : undefined}
-                />
+                {!loading && !records.length ? (
+                  <Table data-css={`${resource.id}-table`}>
+                    <ResourceListTableHeader
+                      properties={resource.listProperties}
+                      titleProperty={resource.titleProperty}
+                      direction={direction}
+                      sortBy={sortBy}
+                    />
+                    {!stale && (
+                      <TableBody>
+                        <tr>
+                          <td colSpan={resource.listProperties.length + 2}>
+                            {filtered ? 'No records match the current filters.' : 'No records in this catalog yet.'}
+                          </td>
+                        </tr>
+                      </TableBody>
+                    )}
+                  </Table>
+                ) : (
+                  <RecordsTable
+                    resource={resource}
+                    records={records}
+                    isLoading={loading}
+                    direction={direction}
+                    sortBy={sortBy}
+                    actionPerformed={() => refreshList()}
+                    selectedRecords={selectedRecords}
+                    onSelect={hasBulkActions ? handleSelect : undefined}
+                    onSelectAll={hasBulkActions ? handleSelectAll : undefined}
+                  />
+                )}
               </ResourceListContext.Provider>
             </CatalogDeletionContext.Provider>
           </div>
@@ -208,7 +239,7 @@ function ResourceListContent({ resource, action, search }) {
             page={page}
             perPage={perPage}
             total={total}
-            loading={loading || deletion.busy}
+            loading={loading || deletion.busy || listUnavailable}
             onChange={updateQuery}
             footerRef={scroll.footer}
           />

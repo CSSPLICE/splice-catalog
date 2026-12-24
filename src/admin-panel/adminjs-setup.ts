@@ -1,6 +1,7 @@
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { slc_tools_catalog } from '../db/entities/SLCToolsCatalog.js';
 import { dataset_catalog } from '../db/entities/DatasetCatalog.js';
+import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { OntologyClasses } from '../db/entities/OntologyClass.js';
 import { OntologyRelations } from '../db/entities/OntologyRelation.js';
 import { OntologyAliases } from '../db/entities/OntologyAlias.js';
@@ -8,7 +9,7 @@ import { ItemClassification } from '../db/entities/ItemClassification.js';
 import { SearchAlias } from '../db/entities/SearchAlias.js';
 import { ValidationJob } from '../db/entities/ValidationJob.js';
 import { ValidationJobConstraint } from '../db/entities/ValidationJobConstraint.js';
-import { AdminJS, ComponentLoader, ResourceOptions, ActionRequest, ActionResponse } from 'adminjs';
+import { AdminJS, ComponentLoader, ForbiddenError, ResourceOptions, ActionRequest, ActionResponse, type ActionContext, type RecordJSON } from 'adminjs';
 import { Database, Resource } from '@adminjs/typeorm';
 import AdminJSExpress from '@adminjs/express';
 import { SlcItemAdminResource } from './SlcItemAdminResource.js';
@@ -18,9 +19,20 @@ import {
   addConstraintCatalogReferences,
 } from './constraint-catalog-references.js';
 import { dashboardHandler } from './dashboard-data.js';
+import { BundleService } from '../services/BundleService.js';
+import { AppDataSource } from '../db/data-source.js';
+import type { DataSource } from 'typeorm';
+import { Router } from 'express';
+import { guardNativeBundleWrites } from './bundle-admin-routes.js';
 const { buildRouter } = AdminJSExpress;
 
-export function setup() {
+class BundleAdminResource extends Resource {
+  override async create(): Promise<never> { throw new ForbiddenError('Use the Bundle administration form.'); }
+  override async update(): Promise<never> { throw new ForbiddenError('Use the Bundle administration form.'); }
+  override async delete(): Promise<never> { throw new ForbiddenError('Use Bundle deletion confirmation.'); }
+}
+
+export function createAdmin(db: DataSource = AppDataSource, bundleWrites = false) {
   AdminJS.registerAdapter({
     Database,
     Resource,
@@ -33,6 +45,8 @@ export function setup() {
   const listValue = componentLoader.add('SpliceListValue', './components/ResourceListValue');
   const contentShow = componentLoader.add('SpliceContentShow', './components/ContentShow');
   const contentForm = componentLoader.add('SpliceContentForm', './components/ContentForm');
+  const bundleForm = componentLoader.add('SpliceBundleForm', './components/BundleForm');
+  const bundleShow = componentLoader.add('SpliceBundleShow', './components/BundleShow');
   const validationShow = componentLoader.add('SpliceValidationShow', './components/ValidationShow');
   const aliasShow = componentLoader.add('SpliceAliasShow', './components/SearchAliasShow');
   const aliasForm = componentLoader.add('SpliceAliasForm', './components/SearchAliasForm');
@@ -84,13 +98,20 @@ export function setup() {
     resource_url: 'View source',
     rights: 'View rights',
   });
+  const bundles = new BundleService(db);
+  const bundleOptions = catalogOptions(['title', 'persistentID', 'type', 'platform_name', 'membershipCount'], 'title', {});
+  const rejectNativeBundleWrite = () => { throw new ForbiddenError('Use the protected Bundle workflow.'); };
+  const bundleFormHandler = (request: ActionRequest, _response: unknown, context: ActionContext) => {
+    if (request.method !== 'get') return rejectNativeBundleWrite();
+    return { record: (context.record ?? context.resource.build({})).toJSON(context.currentAdmin) };
+  };
   const itemsResource = new SlcItemAdminResource(slc_item_catalog);
   const contentOptions = catalogOptions(['id', 'title', 'platform_name', 'license'], 'title', {
     license: 'View license',
   });
   const adminJs = new AdminJS({
     componentLoader,
-    dashboard: { component: dashboard, handler: dashboardHandler },
+    dashboard: { component: dashboard, handler: (request, response) => dashboardHandler(request, response, bundleWrites) },
     branding: {
       companyName: 'SPLICE',
       logo: false,
@@ -108,6 +129,7 @@ export function setup() {
             slc_item_catalog: 'Content Catalog',
             slc_tools_catalog: 'Tools Catalog',
             dataset_catalog: 'Dataset Catalog',
+            slc_bundle_catalog: 'Bundles Catalog',
             OntologyClasses: 'Ontology Classes',
             OntologyRelations: 'Ontology Relations',
             OntologyAliases: 'Ontology Aliases',
@@ -137,6 +159,13 @@ export function setup() {
                 listDescription: 'Manage Smart Learning Content and associated metadata.',
               },
             },
+            slc_bundle_catalog: {
+              properties: {
+                title: 'Title', persistentID: 'Persistent ID', type: 'Type', platform_name: 'Platform',
+                membershipCount: 'Direct memberships',
+              },
+              messages: { listDescription: 'Browse Bundle metadata and ordered memberships.' },
+            },
             SearchAlias: {
               properties: {
                 id: 'ID',
@@ -156,6 +185,8 @@ export function setup() {
                 processed: 'Processed',
                 saved: 'Saved',
                 updated: 'Updated',
+                rejected: 'Rejected',
+                warnings: 'Warnings',
               },
               messages: { listDescription: 'Review catalog submissions and their processing results.' },
             },
@@ -163,6 +194,8 @@ export function setup() {
               properties: {
                 id: 'ID',
                 persistentID: 'Record',
+                catalog_type: 'Catalog',
+                record_number: 'Input Record',
                 property: 'Property',
                 constraints: 'Findings',
                 job_id: 'Job',
@@ -245,6 +278,41 @@ export function setup() {
           navigation: { name: 'Catalogs', icon: 'Database' },
         },
       },
+      {
+        resource: new BundleAdminResource(slc_bundle_catalog),
+        options: {
+          ...bundleOptions,
+          titleProperty: 'title',
+          sort: { sortBy: 'id', direction: 'asc' },
+          filterProperties: ['id', 'title', 'persistentID', 'type', 'platform_name'],
+          showProperties: [
+            'id', 'title', 'persistentID', 'type', 'platform_name', 'url', 'description', 'license',
+            'author', 'institution', 'keywords', 'features', 'programming_language', 'natural_language',
+          ],
+          properties: {
+            ...bundleOptions.properties,
+            membershipCount: { ...bundleOptions.properties?.membershipCount, isVirtual: true, type: 'number', isSortable: false },
+          },
+          actions: {
+            ...bundleOptions.actions,
+            list: {
+              ...bundleOptions.actions?.list,
+              after: async (response: ActionResponse) => {
+                const records: RecordJSON[] = response.records ?? [];
+                const counts = await bundles.membershipCounts(records.map((record) => Number(record.id)));
+                for (const record of records) record.params.membershipCount = counts.get(Number(record.id)) ?? 0;
+                return response;
+              },
+            },
+            show: { component: bundleShow, hideActionHeader: true },
+            new: { component: bundleForm, hideActionHeader: true, isAccessible: bundleWrites, handler: bundleFormHandler },
+            edit: { component: bundleForm, hideActionHeader: true, isAccessible: bundleWrites, handler: bundleFormHandler },
+            delete: { isAccessible: bundleWrites, isVisible: bundleWrites, handler: rejectNativeBundleWrite },
+            bulkDelete: { isAccessible: bundleWrites, isVisible: bundleWrites, handler: rejectNativeBundleWrite },
+          },
+          navigation: { name: 'Catalogs', icon: 'Layers' },
+        },
+      },
       { resource: OntologyClasses, options: { navigation: { name: 'Ontology', icon: 'Layers' } } },
       { resource: OntologyRelations, options: { navigation: { name: 'Ontology', icon: 'GitBranch' } } },
       { resource: OntologyAliases, options: { navigation: { name: 'Ontology', icon: 'Tag' } } },
@@ -298,8 +366,11 @@ export function setup() {
             'processed',
             'saved',
             'updated',
+            'rejected',
+            'warnings',
           ],
           properties: {
+            submitted_by: { isVisible: false },
             ...Object.fromEntries(
               ['catalog_type', 'submitted_at', 'status', 'processed', 'saved', 'updated'].map((name) => [
                 name,
@@ -351,6 +422,7 @@ export function setup() {
         options: {
           navigation: { name: 'Validation', icon: 'CheckSquare' },
           listProperties: ['id', 'persistentID', 'property', 'constraints', 'job_id'],
+          showProperties: ['id', 'catalog_type', 'record_number', 'persistentID', 'property', 'constraints', 'job_id'],
           properties: Object.fromEntries(
             ['id', 'persistentID', 'property', 'constraints', 'job_id'].map((name) => [
               name,
@@ -385,10 +457,17 @@ export function setup() {
     rootPath: '/admin',
   });
 
+  return adminJs;
+}
+
+export function setup() {
+  const adminJs = createAdmin();
   // Rebuild custom components during development instead of serving a stale cached bundle.
   if (process.env.NODE_ENV !== 'production') {
     void adminJs.watch();
   }
 
-  return buildRouter(adminJs);
+  const router = Router();
+  guardNativeBundleWrites(router);
+  return buildRouter(adminJs, router);
 }

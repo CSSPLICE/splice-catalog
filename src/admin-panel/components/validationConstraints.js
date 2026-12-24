@@ -48,7 +48,9 @@ export function constraintFindings(raw) {
       messageMissing: message === undefined || message === null || message === '',
       severityMissing: severity === undefined || severity === null || severity === '',
       severity: storedText(severity),
-      tone: ['error', 'warning', 'notice'].includes(severity) ? severity : 'unknown',
+      tone: ['heavy-warning', 'light-warning'].includes(severity)
+        ? 'warning'
+        : ['error', 'warning', 'notice'].includes(severity) ? severity : 'unknown',
     };
   });
 }
@@ -68,11 +70,13 @@ export function constraintRecordPresentation(record) {
   const id = record.params.persistentID;
   if (typeof id !== 'string' || !id.trim()) return { text: 'Unknown record', title: '', href: null };
   const reference = record.catalogReference;
-  const verified = reference?.persistentID === id && Number.isSafeInteger(reference.id) && reference.id > 0;
+  const bundle = record.params.catalog_type === 'SLCBundle';
+  const verified = reference?.persistentID === id && Number.isSafeInteger(reference.id) && reference.id > 0 &&
+    bundle === (reference.catalog === 'SLCBundle');
   const fallback = id.length > 64 ? `${id.slice(0, 42)}…${id.slice(-18)}` : id;
   return {
     text: verified && typeof reference.title === 'string' && reference.title.trim() ? reference.title : fallback,
     title: id,
-    href: verified ? `/admin/resources/slc_item_catalog/records/${reference.id}/show` : null,
+    href: verified ? `/admin/resources/${bundle ? 'slc_bundle_catalog' : 'slc_item_catalog'}/records/${reference.id}/show` : null,
   };
 }

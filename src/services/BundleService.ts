@@ -1,6 +1,7 @@
-import type { DataSource, EntityManager } from 'typeorm';
+import { createHash } from 'node:crypto';
+import { In, type DataSource, type EntityManager } from 'typeorm';
 import { AppDataSource } from '../db/data-source.js';
-import type { bundle_contents } from '../db/entities/BundleContents.js';
+import { bundle_contents } from '../db/entities/BundleContents.js';
 import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { roles } from '../middleware/middleware.js';
 import { CatalogScopeError } from '../utils/catalogSearch.js';
@@ -10,9 +11,9 @@ import {
   type BundleTargetCatalog,
 } from './BundleRelationshipService.js';
 
-const requiredFields = ['title', 'platform_name', 'url'] as const;
-const optionalStrings = ['type', 'license', 'description'] as const;
-const listFields = [
+export const bundleRequiredFields = ['title', 'platform_name', 'url'] as const;
+export const bundleOptionalStrings = ['type', 'license', 'description'] as const;
+export const bundleListFields = [
   'author',
   'institution',
   'keywords',
@@ -20,9 +21,9 @@ const listFields = [
   'programming_language',
   'natural_language',
 ] as const;
-const editable = new Set<string>([...requiredFields, ...optionalStrings, ...listFields, 'contains']);
+const editable = new Set<string>([...bundleRequiredFields, ...bundleOptionalStrings, ...bundleListFields, 'contains']);
 
-type MetadataField = (typeof requiredFields | typeof optionalStrings | typeof listFields)[number];
+type MetadataField = (typeof bundleRequiredFields | typeof bundleOptionalStrings | typeof bundleListFields)[number];
 export type BundlePatch = Partial<Pick<slc_bundle_catalog, MetadataField>> & { contains?: string[] };
 export type BundleActor = { subject: string; roles: readonly string[] };
 
@@ -35,8 +36,12 @@ function authorize(actor: BundleActor | null, minimum: roles) {
   }
 }
 
+export function isBundlePersistentID(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && Array.from(value).length <= 255 && value.isWellFormed();
+}
+
 function assertPersistentID(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || value.length === 0 || Array.from(value).length > 255 || !value.isWellFormed()) {
+  if (!isBundlePersistentID(value)) {
     throw new CatalogScopeError('Provide a valid persistent ID of 1–255 characters.');
   }
 }
@@ -58,17 +63,17 @@ function parsePatch(patch: BundlePatch) {
     throw new CatalogScopeError('Only Bundle metadata and contains may be edited.');
   }
   const { contains, ...metadata } = patch;
-  for (const field of requiredFields) {
+  for (const field of bundleRequiredFields) {
     if (Object.hasOwn(metadata, field) && typeof metadata[field] !== 'string') {
       throw new CatalogScopeError(`${field} must be a string.`);
     }
   }
-  for (const field of optionalStrings) {
+  for (const field of bundleOptionalStrings) {
     if (Object.hasOwn(metadata, field) && metadata[field] !== null && typeof metadata[field] !== 'string') {
       throw new CatalogScopeError(`${field} must be a string or null.`);
     }
   }
-  for (const field of listFields) {
+  for (const field of bundleListFields) {
     const value = metadata[field];
     if (
       Object.hasOwn(metadata, field) &&
@@ -93,14 +98,42 @@ export class BundleService {
 
   async getBundle(persistentID: string) {
     assertPersistentID(persistentID);
+    return this.readBundle({ persistentID });
+  }
+
+  async getBundleById(id: number) {
+    return this.readBundle({ id });
+  }
+
+  private readBundle(where: { id: number } | { persistentID: string }) {
     return this.db.transaction('REPEATABLE READ', async (manager) => {
-      const bundle = await manager.getRepository(slc_bundle_catalog).findOneBy({ persistentID });
+      const bundle = await manager.getRepository(slc_bundle_catalog).findOneBy(where);
       if (!bundle) return null;
       return {
         bundle,
         ...(await this.relationships.view(manager, bundle)),
-        appearsIn: await this.relationships.appearsIn(manager, 'SLCBundle', persistentID),
+        appearsIn: await this.relationships.appearsIn(manager, 'SLCBundle', bundle.persistentID),
       };
+    });
+  }
+
+  async membershipCounts(ids: number[]) {
+    if (!ids.length) return new Map<number, number>();
+    const rows = await this.db.getRepository(bundle_contents).createQueryBuilder('membership')
+      .select('membership.parent_bundle_id', 'id')
+      .addSelect('COUNT(*)', 'count')
+      .where('membership.parent_bundle_id IN (:...ids)', { ids })
+      .groupBy('membership.parent_bundle_id')
+      .getRawMany<{ id: number; count: string }>();
+    return new Map(rows.map(({ id, count }) => [id, Number(count)]));
+  }
+
+  async inspectMembership(id: number, target: string) {
+    assertPersistentID(target);
+    return this.db.transaction('REPEATABLE READ', async (manager) => {
+      const parent = await manager.getRepository(slc_bundle_catalog).findOneBy({ id });
+      if (!parent) throw new CatalogScopeError('Bundle not found.', 404);
+      return this.relationships.inspectTarget(manager, parent, target);
     });
   }
 
@@ -112,14 +145,16 @@ export class BundleService {
     );
   }
 
-  async upsert(actor: BundleActor | null, persistentID: string, patch: BundlePatch, expectedRevision?: string) {
+  async upsert(actor: BundleActor | null, persistentID: string, patch: BundlePatch, expectedRevision?: string | null) {
     authorize(actor, roles.contributor);
     assertPersistentID(persistentID);
     const { metadata, contains } = parsePatch(patch);
     return this.relationships.transaction(async (manager) => {
       const repo = manager.getRepository(slc_bundle_catalog);
       const existing = await repo.findOne({ where: { persistentID }, lock: { mode: 'pessimistic_write' } });
-      if (expectedRevision !== undefined) {
+      if (existing) authorize(actor, roles.admin);
+      if (expectedRevision === null && existing) throw new CatalogScopeError('This persistent ID already exists.', 409);
+      if (typeof expectedRevision === 'string') {
         if (
           !existing ||
           membershipRevision(existing, await this.relationships.ordered(manager, existing.id)) !== expectedRevision
@@ -127,7 +162,7 @@ export class BundleService {
           revisionConflict();
         }
       }
-      if (!existing && requiredFields.some((field) => metadata[field] === undefined)) {
+      if (!existing && bundleRequiredFields.some((field) => metadata[field] === undefined)) {
         throw new CatalogScopeError('Creating a Bundle requires a title, platform name and URL.');
       }
       const previousType = existing?.type;
@@ -142,7 +177,7 @@ export class BundleService {
         persistentID,
         contains === undefined && previousType !== bundle.type ? bundle.id : undefined,
       );
-      return { bundle, ...(await this.relationships.view(manager, bundle)) };
+      return { bundle, created: !existing, ...(await this.relationships.view(manager, bundle)) };
     });
   }
 
@@ -212,6 +247,52 @@ export class BundleService {
       await this.relationships.removeIncoming(manager, 'SLCBundle', [bundle]);
       await manager.getRepository(slc_bundle_catalog).delete(bundle.id);
     });
+  }
+
+  async previewDeletion(actor: BundleActor | null, ids: number[]) {
+    authorize(actor, roles.admin);
+    return this.relationships.transaction((manager) => this.deletionPlan(manager, ids));
+  }
+
+  async deleteSelected(actor: BundleActor | null, ids: number[], revision: string, expiresAt = Infinity) {
+    authorize(actor, roles.admin);
+    return this.relationships.transaction(async (manager) => {
+      const current = await this.deletionPlan(manager, ids);
+      if (revision !== current.revision || expiresAt <= Date.now()) {
+        throw new CatalogScopeError('Bundles or membership relationships changed. Create a new preview.', 409);
+      }
+      await this.relationships.removeIncoming(manager, 'SLCBundle', current.records);
+      await manager.getRepository(slc_bundle_catalog).delete(ids);
+      return ids;
+    });
+  }
+
+  private async deletionPlan(manager: EntityManager, ids: number[]) {
+    if (!ids.length || ids.length > 100 || new Set(ids).size !== ids.length ||
+      ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+      throw new CatalogScopeError('Select between 1 and 100 distinct Bundles.');
+    }
+    const bundles = await manager.getRepository(slc_bundle_catalog).find({
+      where: { id: In(ids) }, order: { id: 'ASC' }, lock: { mode: 'pessimistic_write' },
+    });
+    if (bundles.length !== ids.length) throw new CatalogScopeError('The selection changed. Create a new preview.', 409);
+    const outgoing = await manager.getRepository(bundle_contents).find({
+      where: { parent_bundle_id: In(ids) },
+      order: { parent_bundle_id: 'ASC', position: 'ASC' },
+    });
+    const incoming = (await this.relationships.incomingForRemoval(manager, 'SLCBundle', bundles)).map((row) => ({
+      parentId: row.parent_bundle_id,
+      parentTitle: row.parent.title,
+      parentPersistentID: row.parent.persistentID,
+      position: row.position,
+      targetPersistentID: row.target_persistent_id,
+    }));
+    return {
+      records: bundles.map(({ id, title, persistentID, type }) => ({ id, title, persistentID, type })),
+      incoming: incoming.slice(0, 100),
+      incomingCount: incoming.length,
+      revision: createHash('sha256').update(JSON.stringify([bundles, outgoing, incoming])).digest('hex'),
+    };
   }
 
   private async lockBundle(manager: EntityManager, persistentID: string) {

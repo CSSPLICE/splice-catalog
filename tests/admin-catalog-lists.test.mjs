@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import express from 'express';
 import formidable from 'express-formidable';
 import puppeteer from 'puppeteer';
-import { checkCatalogScroll } from './helpers/admin-list-scroll.mjs';
+import { checkCatalogScroll, syntheticDatasetRows } from './helpers/admin-list-scroll.mjs';
 
 // Shared fixture harness exercises the real AdminJS UI/API and public GET controllers.
 // No app startup, database connection, real write query, or external network is permitted.
@@ -29,6 +29,9 @@ test(
       const { slc_item_catalog } = await import('../src/db/entities/SLCItemCatalog.ts');
       const { slc_tools_catalog } = await import('../src/db/entities/SLCToolsCatalog.ts');
       const { dataset_catalog } = await import('../src/db/entities/DatasetCatalog.ts');
+      const { slc_bundle_catalog } = await import('../src/db/entities/SLCBundleCatalog.ts');
+      const { bundle_contents } = await import('../src/db/entities/BundleContents.ts');
+      const { bundleRelationships } = await import('../src/services/BundleRelationshipService.ts');
       const { meilisearchService } = await import('../src/services/MeilisearchService.ts');
       let mutationMode = 'normal',
         role = 'admin',
@@ -165,6 +168,13 @@ test(
       }
       AppDataSource.getRepository = (entity) => ({
         metadata: AppDataSource.getMetadata(entity),
+        find: async ({ where }) => {
+          // Transactional relationship lookups are independent of the simulated list API failure.
+          if (entity === slc_bundle_catalog || entity === bundle_contents) return [];
+          assert.equal(entity, slc_item_catalog);
+          return storage.get(entity).filter((row) => where.persistentID.value.includes(row.persistentID));
+        },
+        delete: async () => assert.equal(entity, bundle_contents, 'Only in-memory fixture memberships may be cleared here'),
         findOneBy: async (where) => {
           publicQueries.push({ resourceId: entity.name, where });
           assert.ok(storage.has(entity));
@@ -172,15 +182,16 @@ test(
           return row ? Object.assign(new entity(), row) : null;
         },
         findOne: async ({ where }) => AppDataSource.getRepository(entity).findOneBy(where),
-        remove: async (item) => {
+        remove: async (item, options) => {
           const rows = storage.get(entity);
           const index = rows.findIndex((row) => row.id === item.id);
           assert.ok(index >= 0);
           rows.splice(index, 1);
-          if (entity === slc_item_catalog) await item.removeFromMeilisearch();
+          if (entity === slc_item_catalog && options?.listeners !== false) await item.removeFromMeilisearch();
         },
       });
       AppDataSource.transaction = async (callback) => callback({ getRepository: AppDataSource.getRepository });
+      t.mock.method(bundleRelationships, 'transaction', (work) => AppDataSource.transaction(work));
       meilisearchService.deleteItem = async () => {};
       meilisearchService.deleteDocument = async () => {
         if (mutationMode === 'search-failure') throw new Error('Fixture search cleanup failure');
@@ -211,7 +222,7 @@ test(
           for (const resource of admin.resources)
             assert.equal(
               resource.decorate().actions.list.action.component === 'SpliceResourceList',
-              ['ValidationJob', 'ValidationJobConstraint', 'SearchAlias'].includes(resource.id()) ||
+              ['ValidationJob', 'ValidationJobConstraint', 'SearchAlias', 'slc_bundle_catalog'].includes(resource.id()) ||
                 configs.some((c) => c.model.name === resource.id()),
             );
           for (const config of configs) {
@@ -440,7 +451,7 @@ test(
           `${config.name}: shared modal, keyboard, responsive layout and cancellation never POST`,
           async () => {
             const screenshots =
-              process.env.ADMIN_DELETE_SCREENSHOT_DIR || '/private/tmp/splice-admin-direct-delete/screenshots';
+              process.env.ADMIN_DELETE_SCREENSHOT_DIR || join(tmpdir(), 'splice-admin-direct-delete', 'screenshots');
             await mkdir(screenshots, { recursive: true });
             const before = mutations.length;
             for (const width of [1440, 390, 320]) {
@@ -497,7 +508,7 @@ test(
         );
         const capture = async (name) => {
           const directory =
-            process.env.ADMIN_DELETE_SCREENSHOT_DIR || '/private/tmp/splice-admin-direct-delete/screenshots';
+            process.env.ADMIN_DELETE_SCREENSHOT_DIR || join(tmpdir(), 'splice-admin-direct-delete', 'screenshots');
           await mkdir(directory, { recursive: true });
           await page.screenshot({ path: join(directory, `${config.key}-${name}.png`), fullPage: true });
         };
@@ -890,7 +901,7 @@ test(
               assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'View');
               await page.keyboard.press('Escape');
               const screenshots =
-                process.env.ADMIN_CATALOG_SCREENSHOT_DIR || '/private/tmp/splice-admin-direct-delete/screenshots';
+                process.env.ADMIN_CATALOG_SCREENSHOT_DIR || join(tmpdir(), 'splice-admin-direct-delete', 'screenshots');
               if (screenshots && [1440, 390].includes(width)) {
                 await mkdir(screenshots, { recursive: true });
                 const height = await page.$eval('[data-css="app-content"]', (el) => el.scrollHeight);
@@ -914,14 +925,7 @@ test(
         const source = process.env.ADMIN_DATASET_LOCAL_SNAPSHOT;
         const local = source
           ? JSON.parse(await readFile(source, 'utf8'))
-          : JSON.parse(await readFile(resolve('data/datasets.json'), 'utf8')).map((row, index) => ({
-              id: index + 1,
-              title: row.title ?? null,
-              dataset_name: row.dataset_name ?? null,
-              resource_url: row.resource_url ?? null,
-              // Match MySQL VARCHAR serialization, including numeric seed values such as 0.
-              rights: row.rights === null || row.rights === undefined ? null : String(row.rights),
-            }));
+          : syntheticDatasetRows();
         const rows = storage.get(dataset_catalog),
           original = [...rows];
         try {
@@ -935,10 +939,12 @@ test(
             response.records.map((record) => [record.params.title, record.params.dataset_name]),
             local.map((row) => [row.title, row.dataset_name ?? null]),
           );
-          assert.equal(response.records[0].params.title, 'iSnap - Introductory Programming');
-          assert.equal(response.records[0].params.dataset_name, null);
+          if (!source) {
+            assert.equal(response.records[0].params.title, 'Synthetic Dataset 1');
+            assert.equal(response.records[0].params.dataset_name, null);
+          }
           if (source)
-            await writeFile('/private/tmp/splice-dataset-adminjs-response.json', JSON.stringify(response, null, 2));
+            await writeFile(join(tmpdir(), 'splice-dataset-adminjs-response.json'), JSON.stringify(response, null, 2));
           const rendered = [];
           for (let number = 1; number <= Math.ceil(local.length / 25); number++) {
             await page.goto(`${base}/admin/resources/dataset_catalog?page=${number}&perPage=25`, {

@@ -58,7 +58,7 @@ links valid HTTP(S) values. Register custom renderers with
 `components: { list: componentId }` (or `show`/`edit`). Keep `type`, `isArray`,
 `reference`, and visibility metadata.
 
-**Limit:** `ResourceList` returns `null` outside the three catalog IDs,
+**Limit:** `ResourceList` returns `null` outside the four catalog IDs,
 `SearchAlias`, `ValidationJob`, and `ValidationJobConstraint`, each requiring its
 metadata flag. The latter flags are `spliceSearchAliases`, `spliceValidationJobs`,
 and `spliceValidationConstraints`. Adding flags to an ontology resource does
@@ -173,6 +173,10 @@ and uncertain-save protection. Layout primitives do not submit or validate.
   origin/JSON/CSRF checks. Native AdminJS `delete`/`bulkDelete` are disabled for
   these resources. Preserve search cleanup and partial/uncertain outcomes;
   never retry unconfirmed deletion automatically.
+- **Bundles:** the shared confirmation dialog and selected-record controls call
+  the protected Bundle preview and execution endpoints. The preview shows affected
+  incoming declarations, and the transaction checks a fresh graph revision before
+  deleting. The normal application keeps creation, editing, and deletion disabled.
 - **Search Alias and Validation:** `useNativeDeletion(resource, refresh,
   unavailable=false)` in `useNativeDeletion.jsx` previews native `delete` or
   `bulkDelete` with GET, then confirms with POST through AdminJS `ApiClient`.

@@ -19,6 +19,7 @@ export const catalogDescriptors = Object.freeze({
     nameFields: ['title', 'dataset_name'],
     warning: 'This permanently deletes this record from the catalog. This action cannot be undone.',
   }),
+  slc_bundle_catalog: Object.freeze({ name: 'Bundles Catalog', nameFields: ['title'] }),
 });
 
 export function catalogDescriptor(resource) {
@@ -37,7 +38,7 @@ export function numericRecordId(value) {
 export function deletionTarget(resource, record) {
   const descriptor = catalogDescriptor(resource);
   const id = numericRecordId(record?.params?.id);
-  if (!descriptor || id === null) return null;
+  if (!descriptor?.endpoint || id === null) return null;
   const name = descriptor.nameFields.map((field) => record.params[field]).find((value) => value?.trim?.());
   return Object.freeze({
     resourceId: resource.id,
@@ -110,7 +111,7 @@ export function classifyDeletion(response, data, target) {
 }
 
 export async function deleteCatalogRecord(target, transport = fetch) {
-  if (!Object.hasOwn(catalogDescriptors, target?.resourceId) || numericRecordId(target.id) !== target.id)
+  if (!Object.hasOwn(catalogDescriptors, target?.resourceId) || !catalogDescriptors[target.resourceId].endpoint || numericRecordId(target.id) !== target.id)
     throw new Error('Invalid catalog deletion target');
   const controller = new AbortController();
   // A timeout only ends our wait. It never proves the server stopped or permits an automatic replay.

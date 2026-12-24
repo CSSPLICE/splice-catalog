@@ -108,7 +108,7 @@ test(
       await t.test(
         'approved catalogs, validation and aliases opt in; native handlers, metadata and authorization remain intact',
         async () => {
-          assert.equal(admin.resources.length, 10);
+          assert.equal(admin.resources.length, 11);
           assert.deepEqual(
             resource
               .decorate()
@@ -123,6 +123,7 @@ test(
                 'slc_item_catalog',
                 'slc_tools_catalog',
                 'dataset_catalog',
+                'slc_bundle_catalog',
                 'ValidationJob',
                 'ValidationJobConstraint',
                 'SearchAlias',

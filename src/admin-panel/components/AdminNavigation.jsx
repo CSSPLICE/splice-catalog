@@ -26,6 +26,14 @@ export const catalogs = [
     icon: 'Database',
     href: '/datasetcatalog/',
   },
+  {
+    key: 'bundles',
+    id: 'slc_bundle_catalog',
+    title: 'Bundles Catalog',
+    description: 'Books, chapters, sections, and their contents',
+    icon: 'Layers',
+    href: '/admin/resources/slc_bundle_catalog',
+  },
 ];
 
 export const quickTools = [

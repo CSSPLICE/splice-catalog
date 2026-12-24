@@ -5,6 +5,8 @@ import { slc_tools_catalog } from './entities/SLCToolsCatalog.js';
 import { dataset_catalog } from './entities/DatasetCatalog.js';
 import { slc_bundle_catalog } from './entities/SLCBundleCatalog.js';
 import { bundle_contents } from './entities/BundleContents.js';
+import { BundleContentReconciliation } from './entities/BundleContentReconciliation.js';
+import { ContentInsertSubscriber } from './ContentInsertSubscriber.js';
 import { OntologyClasses } from './entities/OntologyClass.js';
 import { OntologyRelations } from './entities/OntologyRelation.js';
 import { OntologyAliases } from './entities/OntologyAlias.js';
@@ -41,6 +43,7 @@ export const AppDataSource: DataSource = new DataSource({
     dataset_catalog,
     slc_bundle_catalog,
     bundle_contents,
+    BundleContentReconciliation,
     OntologyClasses,
     OntologyRelations,
     OntologyAliases,
@@ -57,6 +60,6 @@ export const AppDataSource: DataSource = new DataSource({
     UsageEventAudit,
   ],
   synchronize: false,
-  subscribers: [],
+  subscribers: [ContentInsertSubscriber],
   migrationsRun: false,
 });

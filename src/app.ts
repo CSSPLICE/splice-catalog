@@ -20,6 +20,7 @@ import path from 'path';
 import { auth } from 'express-openid-connect';
 import * as dotenv from 'dotenv';
 import { setup } from './admin-panel/adminjs-setup.js';
+import { bundleAdminRoutes } from './admin-panel/bundle-admin-routes.js';
 import { AppDataSource } from './db/data-source.js';
 import { EventEmitter } from 'events';
 import { checkRole, hasRole, roles } from './middleware/middleware.js';
@@ -90,11 +91,11 @@ app.use('/toolcatalog', toolsCatalogRoutes);
 app.use('/datasetcatalog', datasetCatalogRoutes);
 app.use('/search', searchRoutes);
 app.use('/', reviewRoutes);
-app.use('/approve', reviewRoutes);
 app.use('/ontology', ontologyRoutes);
 app.use('/api', apiRoutes);
 app.use('/usage', usageRoutes);
 app.use('/admin', usageDashboardRoutes);
+app.use('/admin/bundles', bundleAdminRoutes());
 
 emitter.on('DataSourceInitialized', () => {
   console.log('DataSourceInitialized');

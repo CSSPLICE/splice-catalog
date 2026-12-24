@@ -3,9 +3,10 @@ import { hasRole, roles } from '../middleware/middleware.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { slc_tools_catalog } from '../db/entities/SLCToolsCatalog.js';
 import { dataset_catalog } from '../db/entities/DatasetCatalog.js';
+import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 
 /** Only aggregate counts cross this boundary; a failed catalog never masks another. */
-export async function dashboardHandler(request: Request, response: Response) {
+export async function dashboardHandler(request: Request, response: Response, bundleWrites = false) {
   response.set('Cache-Control', 'no-store');
   // Keep the data boundary protected even if this handler is mounted independently.
   if (!hasRole(request, roles.admin)) {
@@ -17,6 +18,7 @@ export async function dashboardHandler(request: Request, response: Response) {
     content: () => slc_item_catalog.count(),
     tools: () => slc_tools_catalog.count(),
     dataset: () => dataset_catalog.count(),
+    bundles: () => slc_bundle_catalog.count(),
   };
   const counts = await Promise.all(
     Object.entries(models).map(async ([name, countRecords]) => {
@@ -28,5 +30,5 @@ export async function dashboardHandler(request: Request, response: Response) {
       }
     }),
   );
-  return { counts: Object.fromEntries(counts) };
+  return { counts: Object.fromEntries(counts), ...(bundleWrites ? { bundleWrites } : {}) };
 }

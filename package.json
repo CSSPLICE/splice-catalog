@@ -25,6 +25,7 @@
     "migrate:revert": "yarn typeorm migration:revert",
     "seed": "tsx src/db/seeds/CatalogSeeder.ts",
     "import:ontology": "ts-node-esm src/utils/import-ontology-data.ts",
+    "bundles:import-local": "TS_NODE_EXPERIMENTAL_RESOLVER=true TS_NODE_TRANSPILE_ONLY=true node --loader ts-node/esm src/scripts/importLocalBundles.ts",
     "search:seed": "sh -c '[ -f dist/scripts/directSeed.js ] && node dist/scripts/directSeed.js || node --loader ts-node/esm src/scripts/directSeed.ts'",
     "search:seedAlias": "sh -c '[ -f dist/scripts/seedAliases.js ] && node dist/scripts/seedAliases.js || node --loader ts-node/esm src/scripts/seedAliases.ts'",
     "search:sync": "sh -c '[ -f dist/scripts/syncMeili.js ] && node dist/scripts/syncMeili.js || node --loader ts-node/esm src/scripts/syncMeili.ts'",

@@ -13,6 +13,7 @@ import 'reflect-metadata';
 import app, { databaseReady } from './app.js';
 import { AppDataSource } from './db/data-source.js';
 import { cleanupUsageEventAudit, startAuditRetentionWorker } from './services/LiveUsageAuditRetention.js';
+import { startContentReconciliation } from './services/ContentReconciliation.js';
 import logger from './utils/logger.js';
 import http from 'http';
 import { Server } from 'socket.io';
@@ -46,6 +47,7 @@ async function startServer() {
     });
 
     let stopAuditRetention = async () => {};
+    let stopContentReconciliation = async () => {};
     let shuttingDown = false;
     const shutdown = async () => {
       if (shuttingDown) return;
@@ -54,6 +56,7 @@ async function startServer() {
         await Promise.all([
           stopProvisionalWorker(),
           stopAuditRetention(),
+          stopContentReconciliation(),
           new Promise<void>((resolve, reject) => {
             void io.close((error) => error ? reject(error) : resolve()).catch(reject);
           }),
@@ -66,11 +69,15 @@ async function startServer() {
     };
     process.once('SIGTERM', shutdown);
     process.once('SIGINT', shutdown);
-    server.once('close', () => void stopAuditRetention());
+    server.once('close', () => {
+      void stopAuditRetention();
+      void stopContentReconciliation();
+    });
     server.listen(PORT, () => {
       logger.info(`Server is running on port ${PORT}`);
       if (!shuttingDown) {
         stopAuditRetention = startAuditRetentionWorker(() => cleanupUsageEventAudit(AppDataSource), logger);
+        stopContentReconciliation = startContentReconciliation();
       }
     });
   } catch (err) {

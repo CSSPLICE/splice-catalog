@@ -7,7 +7,7 @@ export function isValidationJobList(resource) {
 }
 
 export function jobCatalogName(value) {
-  const names = { SLCItem: 'Content', SLCToolsCatalog: 'Tools', DatasetCatalog: 'Dataset' };
+  const names = { SLCItem: 'Content', SLCToolsCatalog: 'Tools', DatasetCatalog: 'Dataset', SLCBundle: 'Bundles', mixed: 'Mixed' };
   return typeof value === 'string' && value.trim()
     ? Object.hasOwn(names, value)
       ? names[value]

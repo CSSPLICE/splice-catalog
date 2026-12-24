@@ -1,11 +1,12 @@
 import { BaseRecord, type ActionContext, type ActionRequest, type ActionResponse, type RecordJSON } from 'adminjs';
 import { In } from 'typeorm';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
+import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 
 // Match the native AdminJS list hard limit. The shared UI offers up to 100 rows.
 const MAX_PAGE_RECORDS = 500;
 type CatalogReference = { id: number; persistentID: string; title: string | null };
-type ConstraintRecord = RecordJSON & { catalogReference?: CatalogReference };
+type ConstraintRecord = RecordJSON & { catalogReference?: CatalogReference & { catalog?: 'SLCBundle' } };
 
 /** Page-only, read-only enrichment. Historical fields and native list metadata stay intact. */
 export async function addConstraintCatalogReferences(
@@ -21,6 +22,32 @@ export async function addConstraintCatalogReferences(
   for (const record of records) delete record.catalogReference;
   response.meta.catalogRecordLookup = 'complete';
   if (!records.length) return response;
+  const bundleRecords = records.filter(({ params }) => params.catalog_type === 'SLCBundle');
+  if (bundleRecords.length && records.length <= MAX_PAGE_RECORDS) {
+    try {
+      const resource = context._admin.findResource('slc_bundle_catalog');
+      const action = resource.decorate().actions.show;
+      const ids = [...new Set(bundleRecords.map(({ params }) => params.persistentID)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0 && Array.from(id).length <= 255))];
+      if (action && ids.length) {
+        const bundles = await slc_bundle_catalog.find({
+          where: { persistentID: In(ids) }, select: { id: true, title: true, persistentID: true },
+        });
+        const matches = new Map(bundles.filter((bundle) => {
+          const record = new BaseRecord(bundle, resource);
+          return action.isAccessible(context.currentAdmin, record) && action.isVisible(context.currentAdmin, record);
+        }).map((bundle) => [bundle.persistentID, bundle]));
+        for (const record of bundleRecords) {
+          const match = matches.get(record.params.persistentID);
+          if (match) record.catalogReference = { ...match, catalog: 'SLCBundle' };
+        }
+      }
+    } catch {
+      for (const record of bundleRecords) delete record.catalogReference;
+      response.meta.catalogRecordLookup = 'unavailable';
+    }
+  }
+  if (bundleRecords.length === records.length) return response;
   try {
     if (records.length > MAX_PAGE_RECORDS) throw new Error('Page exceeds native list limit');
     const resource = context._admin.findResource('slc_item_catalog');
@@ -30,9 +57,12 @@ export async function addConstraintCatalogReferences(
       response.meta.catalogRecordLookup = 'restricted';
       return response;
     }
+    const contentRecords = records.filter(
+      ({ params }) => params.catalog_type === 'SLCItem' || (params.catalog_type == null && params.record_number == null),
+    );
     const ids = [
       ...new Set(
-        records
+        contentRecords
           .map((record) => record.params.persistentID)
           .filter(
             (value): value is string =>
@@ -62,13 +92,13 @@ export async function addConstraintCatalogReferences(
         title: typeof item.title === 'string' ? item.title : null,
       });
     }
-    for (const record of records) {
+    for (const record of contentRecords) {
       const id = record.params.persistentID;
       if (!ambiguous.has(id) && matches.has(id)) record.catalogReference = matches.get(id);
     }
   } catch {
     // A title lookup must never make historical findings unavailable or imply absence.
-    for (const record of records) delete record.catalogReference;
+    for (const record of records) if (record.params.catalog_type !== 'SLCBundle') delete record.catalogReference;
     response.meta.catalogRecordLookup = 'unavailable';
   }
   return response;

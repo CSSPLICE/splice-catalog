@@ -1,6 +1,7 @@
 import React, { createContext, useEffect, useRef, useState } from 'react';
 import { ApiClient } from 'adminjs';
 import { nativeDeletionPresentation } from './nativeDeletionPresentation';
+import { bundleRequest, bundleResourceId } from './bundleAdmin';
 
 export const NativeDeletionContext = createContext(null);
 /** Presentation only: native GET previews and POST actions retain all server authorization. */
@@ -12,6 +13,7 @@ export default function useNativeDeletion(resource, refresh, unavailable = false
     trigger = useRef(null);
   const active = useRef(false),
     mounted = useRef(false);
+  const bundles = resource.id === bundleResourceId;
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -36,6 +38,19 @@ export default function useNativeDeletion(resource, refresh, unavailable = false
     setTarget(snapshot);
     setState({ loading: true });
     try {
+      if (bundles) {
+        const preview = await bundleRequest('/deletion/preview', { ids });
+        if (revision !== sequence.current) return;
+        if (
+          !preview.confirmationToken ||
+          preview.records.length !== ids.length ||
+          !ids.every((id) => preview.records.some((record) => String(record.id) === id))
+        )
+          throw new Error('Selection changed');
+        setTarget({ ...snapshot, ...preview, records: preview.records.map((params) => ({ id: params.id, params })) });
+        setState({});
+        return;
+      }
       const api = new ApiClient();
       const response = bulk
         ? await api.bulkAction({
@@ -69,10 +84,13 @@ export default function useNativeDeletion(resource, refresh, unavailable = false
         throw new Error('Access changed');
       setTarget({ ...snapshot, records: ids.map((id) => preview.find((r) => String(r.id) === id)) });
       setState({});
-    } catch {
+    } catch (error) {
       if (revision === sequence.current)
         setState({
-          error: 'The complete selection could not be verified. Cancel and refresh the list before trying again.',
+          error:
+            bundles && error.status
+              ? error.message
+              : 'The complete selection could not be verified. Cancel and refresh the list before trying again.',
         });
     }
   };
@@ -85,32 +103,42 @@ export default function useNativeDeletion(resource, refresh, unavailable = false
     const presentation = nativeDeletionPresentation(resource.id);
     const successMessage = `${target.ids.length} ${target.ids.length === 1 ? presentation?.singular || 'record' : presentation?.plural || 'records'} deleted.`;
     try {
-      const response = target.bulk
-        ? await api.bulkAction({
-            resourceId: resource.id,
-            actionName: 'bulkDelete',
-            recordIds: [...target.ids],
-            method: 'post',
-            timeout: 30000,
-          })
-        : await api.recordAction({
-            resourceId: resource.id,
-            actionName: 'delete',
-            recordId: target.ids[0],
-            method: 'post',
-            timeout: 30000,
-          });
-      if (!mounted.current) return;
-      const data = response.data;
-      const returned = target.bulk ? data.records : [data.record];
-      if (
-        data.notice?.type !== 'success' ||
-        !data.redirectUrl ||
-        !Array.isArray(returned) ||
-        returned.length !== target.ids.length ||
-        !target.ids.every((id) => returned.some((r) => String(r?.id) === id))
-      )
-        throw new Error('Unconfirmed response');
+      if (bundles) {
+        const data = await bundleRequest('/deletion/execute', { confirmationToken: target.confirmationToken });
+        if (
+          data.deleted?.length !== target.ids.length ||
+          !target.ids.every((id) => data.deleted.some((value) => String(value) === id))
+        ) {
+          throw new Error('Unconfirmed response');
+        }
+      } else {
+        const response = target.bulk
+          ? await api.bulkAction({
+              resourceId: resource.id,
+              actionName: 'bulkDelete',
+              recordIds: [...target.ids],
+              method: 'post',
+              timeout: 30000,
+            })
+          : await api.recordAction({
+              resourceId: resource.id,
+              actionName: 'delete',
+              recordId: target.ids[0],
+              method: 'post',
+              timeout: 30000,
+            });
+        if (!mounted.current) return;
+        const data = response.data;
+        const returned = target.bulk ? data.records : [data.record];
+        if (
+          data.notice?.type !== 'success' ||
+          !data.redirectUrl ||
+          !Array.isArray(returned) ||
+          returned.length !== target.ids.length ||
+          !target.ids.every((id) => returned.some((r) => String(r?.id) === id))
+        )
+          throw new Error('Unconfirmed response');
+      }
       confirmed = true;
       setState({ result: { message: successMessage } });
       // Keep confirmation in place while refreshing, so a failed refresh cannot look like a failed deletion.
@@ -127,12 +155,23 @@ export default function useNativeDeletion(resource, refresh, unavailable = false
       active.current = false;
       setTarget(null);
       trigger.current?.isConnected && trigger.current.focus({ preventScroll: true });
-    } catch {
+    } catch (error) {
       if (!mounted.current) return;
       if (confirmed) {
         setState({
           result: {
             message: `${successMessage} The list refresh failed. Close and refresh before choosing another action.`,
+          },
+        });
+        return;
+      }
+      if (bundles) {
+        setState({
+          result: {
+            error: true,
+            message: error.status
+              ? error.message
+              : 'The deletion could not be confirmed. Close and refresh to check the current records before trying again.',
           },
         });
         return;

@@ -57,6 +57,9 @@ services:
     command: ["sh", "-c", "yarn migrate && yarn dev"]
     env_file:
       - .env
+    environment:
+      # AdminJS must write its generated assets as the container user.
+      ADMIN_JS_TMP_DIR: /tmp/splice-catalog-adminjs
     depends_on:
       db:
         condition: service_healthy

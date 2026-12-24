@@ -8,16 +8,17 @@ import { CatalogScopeError } from '../utils/catalogSearch.js';
 
 export type BundleTargetCatalog = 'SLCBundle' | 'SLCItem';
 type Identity = { id: number; persistentID: string };
+type NamedIdentity = Identity & { title: string | null };
 type Parent = Identity & { type: string | null };
-type Target = Identity & { catalog: BundleTargetCatalog };
+type Target = NamedIdentity & { catalog: BundleTargetCatalog };
 type ResolutionIssue = 'missing' | 'wrong-level' | 'ambiguous' | 'unknown-parent-type' | 'self-reference';
 type Resolution = { expectedCatalog: BundleTargetCatalog | null } & (
   | { target: Target; issue: null }
   | { target: null; issue: ResolutionIssue }
 );
 type Candidates = {
-  bundles: Map<string, Parent>;
-  content: Map<string, Identity>;
+  bundles: Map<string, Parent & NamedIdentity>;
+  content: Map<string, NamedIdentity>;
 };
 
 // MySQL named locks are connection-scoped and must be released after commit or rollback.
@@ -44,7 +45,7 @@ function resolve(parent: Parent, persistentID: string, candidates: Candidates): 
     return { expectedCatalog, target: { ...content, catalog: 'SLCItem' }, issue: null };
   }
   if (bundle && bundle.type === (parent.type === 'book' ? 'chapter' : 'section') && expectedCatalog === 'SLCBundle') {
-    return { expectedCatalog, target: { id: bundle.id, persistentID, catalog: 'SLCBundle' }, issue: null };
+    return { expectedCatalog, target: { id: bundle.id, title: bundle.title, persistentID, catalog: 'SLCBundle' }, issue: null };
   }
   return { expectedCatalog, target: null, issue: 'wrong-level' };
 }
@@ -55,6 +56,15 @@ function databaseResolution({ expectedCatalog, target }: Resolution) {
     resolved_content_id: target?.catalog === 'SLCItem' ? target.id : null,
     resolved_bundle_id: target?.catalog === 'SLCBundle' ? target.id : null,
   };
+}
+
+function candidateDetails(persistentID: string, candidates: Candidates): Target[] {
+  const bundle = candidates.bundles.get(persistentID);
+  const content = candidates.content.get(persistentID);
+  const details: Target[] = [];
+  if (bundle) details.push({ ...bundle, catalog: 'SLCBundle' });
+  if (content) details.push({ ...content, catalog: 'SLCItem' });
+  return details;
 }
 
 function projectMembership(row: bundle_contents, parent: Parent, candidates: Candidates) {
@@ -71,6 +81,7 @@ function projectMembership(row: bundle_contents, parent: Parent, candidates: Can
     expectedCatalog: resolution.expectedCatalog,
     target,
     issue: target ? null : (resolution.issue ?? 'unresolved'),
+    ...(target ? {} : { candidates: candidateDetails(row.target_persistent_id, candidates) }),
   } as const;
 }
 
@@ -118,8 +129,8 @@ export class BundleRelationshipService {
   }
 
   private async candidates(manager: EntityManager, ids: Iterable<string>, lock = false): Promise<Candidates> {
-    const bundles = new Map<string, Parent>();
-    const content = new Map<string, Identity>();
+    const bundles: Candidates['bundles'] = new Map();
+    const content: Candidates['content'] = new Map();
     for (const batch of idBatches(ids)) {
       const lookup = {
         where: { persistentID: In(batch) },
@@ -128,10 +139,10 @@ export class BundleRelationshipService {
       const exact = new Set(batch);
       const items = await manager
         .getRepository(slc_item_catalog)
-        .find({ ...lookup, select: { id: true, persistentID: true } });
+        .find({ ...lookup, select: { id: true, persistentID: true, title: true } });
       const children = await manager.getRepository(slc_bundle_catalog).find({
         ...lookup,
-        select: { id: true, persistentID: true, type: true },
+        select: { id: true, persistentID: true, type: true, title: true },
       });
       // A collation-insensitive Content query can return a different persistent ID.
       for (const item of items) if (exact.has(item.persistentID)) content.set(item.persistentID, item);
@@ -157,6 +168,12 @@ export class BundleRelationshipService {
       revision: membershipRevision(parent, rows),
       contains: rows.map((row) => projectMembership(row, parent, candidates)),
     };
+  }
+
+  async inspectTarget(manager: EntityManager, parent: Parent, persistentID: string) {
+    const candidates = await this.candidates(manager, [persistentID]);
+    const resolution = resolve(parent, persistentID, candidates);
+    return { ...resolution, persistentID, ...(resolution.target ? {} : { candidates: candidateDetails(persistentID, candidates) }) };
   }
 
   async appearsIn(manager: EntityManager, catalog: BundleTargetCatalog, persistentID: string) {
@@ -225,17 +242,35 @@ export class BundleRelationshipService {
 
   async removeIncoming(manager: EntityManager, catalog: BundleTargetCatalog, targets: Identity[]) {
     // The FKs cascade resolved rows. Clean up only declarations that identify this catalog unambiguously.
+    const { ambiguous, unresolved } = await this.removalScope(manager, catalog, targets);
+    // A Content insert can commit before its reconciliation worker runs.
+    for (const target of ambiguous) await this.revalidate(manager, target.persistentID);
+    const repo = manager.getRepository(bundle_contents);
+    for (const filter of unresolved) await repo.delete(filter);
+  }
+
+  async incomingForRemoval(manager: EntityManager, catalog: BundleTargetCatalog, targets: Identity[]) {
+    const { attributable, unresolved } = await this.removalScope(manager, catalog, targets);
+    const ids = In(attributable.map(({ id }) => id));
+    return manager.getRepository(bundle_contents).find({
+      where: [catalog === 'SLCBundle' ? { resolved_bundle_id: ids } : { resolved_content_id: ids }, ...unresolved],
+      relations: { parent: true },
+      order: { parent_bundle_id: 'ASC', position: 'ASC' },
+    });
+  }
+
+  private async removalScope(manager: EntityManager, catalog: BundleTargetCatalog, targets: Identity[]) {
     const ids = targets.map(({ persistentID }) => persistentID);
     const candidates = await this.candidates(manager, ids, true);
     const other = catalog === 'SLCBundle' ? candidates.content : candidates.bundles;
-    const repo = manager.getRepository(bundle_contents);
-    for (const batch of idBatches(ids.filter((id) => !other.has(id)))) {
-      await repo.delete({
-        target_persistent_id: In(batch),
-        resolved_bundle_id: IsNull(),
-        resolved_content_id: IsNull(),
-      });
-    }
+    const attributable = targets.filter(({ persistentID }) => !other.has(persistentID));
+    const ambiguous = targets.filter(({ persistentID }) => other.has(persistentID));
+    const unresolved = Array.from(idBatches(attributable.map(({ persistentID }) => persistentID)), (batch) => ({
+      target_persistent_id: In(batch),
+      resolved_bundle_id: IsNull(),
+      resolved_content_id: IsNull(),
+    }));
+    return { attributable, ambiguous, unresolved };
   }
 }
 

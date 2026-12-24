@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { AppDataSource } from '../db/data-source.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import logger from '../utils/logger.js';
-import fs from 'fs';
+import { readFile, unlink } from 'node:fs/promises';
 import { CreateSLCItemDTO } from '../dtos/SLCItemDTO.js';
 import { validate } from 'class-validator';
 import { ResponseUtil } from '../utils/Response.js';
@@ -15,6 +15,8 @@ import { ValidationManager } from '../services/ValidationManager.js';
 import { ValidationResults } from '../db/entities/ValidationResults.js';
 import { catalogRenderHelpers } from '../utils/catalogRendering.js';
 import { publicToolMetadata } from '../dtos/ToolsCatalogEditDTO.js';
+import { parseUploadJSON } from '../services/CatalogUpload.js';
+import { uploadActor } from '../middleware/uploadAccess.js';
 
 const validationResultsRepository = AppDataSource.getRepository(ValidationResults);
 const catalogRepository = AppDataSource.getRepository(slc_item_catalog);
@@ -144,41 +146,41 @@ export class ViewController {
   }
 
   async uploadPost(req: Request, res: Response) {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No file uploaded' });
-    }
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
     try {
-      const absolutePath = req.file.path;
-      const jsonString = fs.readFileSync(absolutePath, 'utf-8');
-      const parsed = JSON.parse(jsonString);
-      const jsonArray = Array.isArray(parsed) ? parsed : [parsed];
-
-      const uuid = reviewController.startJob(jsonArray);
-      res.redirect(303, `/review/${uuid}`);
+      const actor = uploadActor(req);
+      if (!actor) return res.status(403).json({ error: 'Upload access required.' });
+      const input = parseUploadJSON(await readFile(req.file.path, 'utf-8'));
+      const uuid = reviewController.startJob(input, actor);
+      return res.redirect(303, `/review/${uuid}`);
     } catch (error) {
+      if (error instanceof SyntaxError) return res.status(400).json({ error: 'The upload is malformed JSON.' });
       logger.error('Error processing upload:', error);
-      res.status(500).json({ error: 'Internal Server Error' });
+      return res.status(500).json({ error: 'Internal Server Error' });
+    } finally {
+      await unlink(req.file.path).catch((error) => logger.error('Could not remove temporary upload', error));
     }
   }
 
   async approveAll(req: Request, res: Response) {
-    const data = req.body.data;
-    logger.info('Approve All called with data:', data);
-    const jsonArray = JSON.parse(data);
-    logger.info('Parsed JSON data:', jsonArray);
+    let jsonArray;
+    try {
+      if (typeof req.body?.data !== 'string') return res.status(400).send('Approval data is required.');
+      jsonArray = parseUploadJSON(req.body.data);
+    } catch {
+      return res.status(400).send('Approval data is malformed JSON.');
+    }
 
     let processedCount = 0;
     const itemsToClassify: CreateSLCItemDTO[] = [];
 
-    for (const item of jsonArray) {
+    for (const input of jsonArray) {
       let dto, repo;
 
-      // Check if the item has an exercise_name
-      if (!item.exercise_name || item.exercise_name.trim() === '') {
-        logger.info('Skipping item without exercise_name:', item);
-        continue; // Skip this item if it doesn't have an exercise_name
-      }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) continue;
+      const item = input as Record<string, unknown>;
+      if (typeof item.exercise_name !== 'string' || !item.exercise_name.trim()) continue;
 
       switch (item.catalog_type) {
         case 'SLCItemCatalog': {
@@ -231,11 +233,6 @@ export class ViewController {
     }
 
     return ResponseUtil.sendResponse(res, `${processedCount} entries processed successfully`, 201);
-    const catalog_data = await AppDataSource.getRepository(slc_item_catalog).find();
-    res.render('pages/index', {
-      catalog: catalog_data,
-      title: 'SPLICE Catalog',
-    });
   }
 
   profileView(req: Request, res: Response) {
@@ -266,6 +263,7 @@ export class ViewController {
   }*/
 }
 export async function downloadValidationResults(req: Request, res: Response) {
+  res.set('Cache-Control', 'no-store');
   try {
     const repo = AppDataSource.getRepository(ValidationResults);
     const results = await repo.find({ relations: ['item'] });

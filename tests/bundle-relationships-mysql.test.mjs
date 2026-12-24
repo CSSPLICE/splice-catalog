@@ -216,22 +216,22 @@ test(
       const replacement = await bundles.replaceMemberships(administrator, pid('edit-book'), removed.revision, [
         pid('chapter'),
       ]);
-      const updated = await bundles.upsert(contributor, pid('edit-book'), { title: 'Updated book' });
+      const updated = await bundles.upsert(administrator, pid('edit-book'), { title: 'Updated book' });
       assert.deepEqual(declared(updated), declared(replacement));
       assert.equal(updated.bundle.id, original.bundle.id);
       assert.equal(updated.bundle.persistentID, original.bundle.persistentID);
-      assert.deepEqual((await bundles.upsert(contributor, pid('edit-book'), { contains: [] })).contains, []);
+      assert.deepEqual((await bundles.upsert(administrator, pid('edit-book'), { contains: [] })).contains, []);
     });
 
     await t.test('revalidates incoming and outgoing links when a Bundle changes level', async () => {
       await makeBundle('change-book', 'book', [pid('change-chapter')]);
       await makeBundle('change-chapter', 'chapter', [pid('section-a')]);
       assert.equal((await get('change-book')).contains[0].target.catalog, 'SLCBundle');
-      const changed = await bundles.upsert(contributor, pid('change-chapter'), { type: 'section' });
+      const changed = await bundles.upsert(administrator, pid('change-chapter'), { type: 'section' });
       assert.equal(changed.contains[0].issue, 'wrong-level');
       assert.equal((await get('change-book')).contains[0].issue, 'wrong-level');
       assert.deepEqual((await get('change-chapter')).appearsIn, []);
-      await bundles.upsert(contributor, pid('change-chapter'), { type: 'chapter' });
+      await bundles.upsert(administrator, pid('change-chapter'), { type: 'chapter' });
       assert.equal((await get('change-book')).contains[0].issue, null);
       assert.equal((await get('change-chapter')).contains[0].issue, null);
     });
@@ -295,7 +295,7 @@ test(
       END`);
       try {
         await assert.rejects(
-          bundles.upsert(contributor, parent.bundle.persistentID, {
+          bundles.upsert(administrator, parent.bundle.persistentID, {
             title: 'Not committed',
             contains: [pid('rejected-target')],
           }),
@@ -405,8 +405,8 @@ test(
     await t.test('serializes repeated identity writes and protects concurrent reorders', async () => {
       const target = pid('concurrent-book');
       const writes = await Promise.all([
-        bundles.upsert(contributor, target, { ...metadata, type: 'book', contains: [pid('a'), pid('b'), pid('c')] }),
-        bundles.upsert(contributor, target, { ...metadata, description: 'Concurrent write' }),
+        bundles.upsert(administrator, target, { ...metadata, type: 'book', contains: [pid('a'), pid('b'), pid('c')] }),
+        bundles.upsert(administrator, target, { ...metadata, description: 'Concurrent write' }),
       ]);
       assert.equal(writes[0].bundle.id, writes[1].bundle.id);
       const current = await get('concurrent-book');
@@ -424,6 +424,7 @@ test(
       await assert.rejects(bundles.upsert(null, target, metadata), hasStatus(401));
       await assert.rejects(bundles.upsert({ subject: 'viewer', roles: [] }, target, metadata), hasStatus(403));
       const created = await bundles.upsert(contributor, target, { ...metadata, type: 'section' });
+      await assert.rejects(bundles.upsert(contributor, target, { title: 'Unauthorized update' }), hasStatus(403));
       await assert.rejects(bundles.deleteBundle(contributor, target), hasStatus(403));
       await assert.rejects(bundles.addMembership(contributor, target, created.revision, pid('other')), hasStatus(403));
       await assert.rejects(bundles.reconcileTarget(contributor, target), hasStatus(403));

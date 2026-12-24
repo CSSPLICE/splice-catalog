@@ -5,12 +5,16 @@ import { AdminIcon, catalogs, quickTools } from './AdminNavigation';
 
 export default function Dashboard() {
   const [counts, setCounts] = useState(null);
+  const [bundleWrites, setBundleWrites] = useState(false);
   useEffect(() => {
     let active = true;
     new ApiClient()
       .getDashboard()
       .then(({ data }) => {
-        if (active) setCounts(data.counts || {});
+        if (active) {
+          setCounts(data.counts || {});
+          setBundleWrites(data.bundleWrites === true);
+        }
       })
       .catch(() => {
         if (active) setCounts({});
@@ -34,6 +38,8 @@ export default function Dashboard() {
         </div>
         <div className="splice-admin-catalog-grid">
           {catalogs.map((catalog) => {
+            const bundles = catalog.key === 'bundles';
+            const writable = !bundles || bundleWrites;
             const count = counts?.[catalog.key];
             const available = Number.isSafeInteger(count) && count >= 0;
             return (
@@ -61,27 +67,40 @@ export default function Dashboard() {
                   </span>
                   <span>
                     <AdminIcon name="Search" size={18} />
-                    Browse / Edit / Delete
+                    {writable ? 'Browse / Edit / Delete' : 'Browse'}
                   </span>
                 </div>
                 <div className="splice-admin-card-actions">
-                  <a
-                    className="splice-admin-button splice-admin-button-outline"
-                    href={catalog.href}
-                    aria-label={`Manage ${catalog.title}`}
-                  >
-                    <AdminIcon name="List" size={18} />
-                    Manage Catalog
-                    <AdminIcon name="ExternalLink" size={16} />
-                  </a>
-                  <Link
-                    className="splice-admin-button splice-admin-button-primary"
-                    to={`/admin/resources/${catalog.id}/actions/new`}
-                    aria-label={`Create new ${catalog.title} record`}
-                  >
-                    <AdminIcon name="Plus" size={20} />
-                    Create New
-                  </Link>
+                  {bundles ? (
+                    <Link
+                      className="splice-admin-button splice-admin-button-outline"
+                      to={catalog.href}
+                      aria-label="Manage Bundles Catalog"
+                    >
+                      <AdminIcon name="List" size={18} />
+                      Manage Catalog
+                    </Link>
+                  ) : (
+                    <a
+                      className="splice-admin-button splice-admin-button-outline"
+                      href={catalog.href}
+                      aria-label={`Manage ${catalog.title}`}
+                    >
+                      <AdminIcon name="List" size={18} />
+                      Manage Catalog
+                      <AdminIcon name="ExternalLink" size={16} />
+                    </a>
+                  )}
+                  {writable && (
+                    <Link
+                      className="splice-admin-button splice-admin-button-primary"
+                      to={`/admin/resources/${catalog.id}/actions/new`}
+                      aria-label={`Create new ${catalog.title} record`}
+                    >
+                      <AdminIcon name="Plus" size={20} />
+                      Create New
+                    </Link>
+                  )}
                 </div>
               </article>
             );
