@@ -28,9 +28,10 @@
         <h2 id="catalogs-title">Explore the SPLICE catalogs</h2>
         <p class="home-section-intro">Discover learning resources, educational tools, and datasets in one place.</p>
         <div class="home-stat-grid">
-          <a class="home-stat-card" href="/toolcatalog/">
+          <% const showBundles = typeof bundlesPrototypeEnabled !== 'undefined' && bundlesPrototypeEnabled; %>
+          <a class="home-stat-card" href="<%= showBundles ? '/bundlecatalog/' : '/toolcatalog/' %>">
             <span class="home-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/></svg></span>
-            <span><strong class="home-stat-count"><%= toolCatalogCount %></strong><span class="home-stat-label">Learning Resources</span></span>
+            <span><strong class="home-stat-count"><%= showBundles ? bundleCatalogCount : toolCatalogCount %></strong><span class="home-stat-label"><%= showBundles ? 'Bundles Catalog' : 'Learning Resources' %></span></span>
           </a>
           <a class="home-stat-card" href="/catalog/">
             <span class="home-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5Zm-10 10 10 5 10-5M2 17l10 5 10-5"/></svg></span>

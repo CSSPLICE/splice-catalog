@@ -1,7 +1,8 @@
 <!-- Shared Content Catalog settings; pagination source: 984fdce. -->
 <div class="catalog-results-settings d-flex justify-content-between align-items-center mb-3">
   <div id="recordCount" class="fw-semibold text-muted">
-    Showing 0–0 of 0 results
+    <% const initialTotal = typeof initialResultCount === 'number' ? initialResultCount : 0; %>
+    Showing <%= initialTotal ? 1 : 0 %>–<%= initialTotal %> of <%= initialTotal %> results
   </div>
 
   <div>

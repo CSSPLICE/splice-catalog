@@ -1,0 +1,104 @@
+<%- include('../partials/head') -%>
+<body class="catalog-page bundle-catalog <%= user && isAdmin ? 'catalog-admin' : '' %>">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/bundle-catalog.css">
+  <%- include('../partials/header') -%>
+
+  <% const admin = Boolean(user && isAdmin); %>
+  <% const filterCount = Object.values(filters).filter(Boolean).length; %>
+  <% const emptyMessage = total ? 'No Bundles match the current filters.' : 'No Bundles have been added to the catalog yet.'; %>
+  <% const rows = items.map(item => ({ item, detailURL: `/bundlecatalog/item/${item.id}`, isDemo: false })); %>
+  <% if (demonstration) rows.push({ item: demonstration, detailURL: demonstration.href, isDemo: true }); %>
+  <main class="container catalog-layout d-block">
+    <div class="bundle-catalog-heading">
+      <h1>Bundles Catalog</h1>
+    </div>
+
+    <%- include('../partials/bundle-filters') %>
+    <div class="catalog-results-toolbar mb-3">
+      <button id="catalogFiltersToggle" type="button" class="btn btn-outline-secondary" data-bs-toggle="offcanvas" data-bs-target="#catalogFilterDrawer" aria-controls="catalogFilterDrawer">
+        <svg class="catalog-filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 3v6m6 0v6M7 15v6"/></svg>
+        Filters<%= filterCount ? ` (${filterCount})` : '' %>
+      </button>
+      <% if (items.length) { %>
+        <a id="downloadResultsBtn" href="<%= downloadURL %>" class="btn btn-primary" download>Download results (<%= items.length %>)</a>
+      <% } else { %>
+        <button id="downloadResultsBtn" type="button" class="btn btn-primary" disabled>Download results (0)</button>
+      <% } %>
+      <% if (admin) { %><%- include('../partials/catalog-delete-button') %><% } %>
+    </div>
+    <%- include('../partials/catalog-results-settings', { initialResultCount: rows.length }) %>
+    <% if (demonstration) { %>
+      <p id="bundleResultBreakdown" class="small text-muted"><%= items.length %> catalog <%= items.length === 1 ? 'record' : 'records' %> and 1 demonstration entry. Exports and selection include catalog records only.</p>
+      <% if (!total) { %><p class="text-muted"><%= emptyMessage %></p><% } %>
+    <% } %>
+    <% if (admin && items.length) { %>
+      <section id="catalogSelectionBar" class="catalog-delete-selection mb-3" aria-label="Bundle selection" hidden>
+        <label class="catalog-select-matching-label">
+          <input type="checkbox" id="catalogSelectMatching" class="form-check-input">
+          Select all <%= items.length %> matching records
+        </label>
+        <span id="catalogSelectionSummary" role="status" aria-live="polite"></span>
+        <button type="button" id="catalogClearSelection" class="btn btn-outline-secondary" disabled>Clear selection</button>
+      </section>
+    <% } %>
+
+    <div class="catalog-table-scroll" role="region" aria-label="Bundle records, scroll horizontally on small screens" tabindex="0">
+      <table class="table table-striped bundle-catalog-table" data-catalog-paginated="bundles" data-catalog-empty-message="<%= emptyMessage %>">
+        <thead>
+          <tr>
+            <% if (admin) { %><th scope="col" class="catalog-selection-cell"><input type="checkbox" id="catalogSelectPage" class="form-check-input" aria-label="Select current page" disabled></th><% } %>
+            <th scope="col" class="catalog-row-number">#</th>
+            <th scope="col">Bundle Title</th>
+            <th scope="col">Type</th>
+            <th scope="col">Description</th>
+            <th scope="col">Platform</th>
+            <th scope="col">Keywords</th>
+            <th scope="col"><span class="visually-hidden">Navigation</span></th>
+          </tr>
+        </thead>
+        <tbody class="table-group-divider">
+          <% if (!rows.length) { %><tr><td colspan="<%= admin ? 8 : 7 %>" class="text-center"><%= emptyMessage %></td></tr><% } %>
+          <% rows.forEach(({ item, detailURL, isDemo }, index) => { %>
+            <tr <% if (isDemo) { %>data-catalog-demonstration<% } else { %>data-catalog-record-id="<%= item.id %>"<% } %>>
+              <% if (admin) { %><td class="catalog-selection-cell"><% if (!isDemo) { %><input type="checkbox" class="form-check-input catalog-select-record" aria-label="Select <%= item.title %>" disabled><% } %></td><% } %>
+              <td class="catalog-row-number" data-catalog-row-number><%= index + 1 %></td>
+              <th scope="row" class="bundle-title-cell">
+                <a class="bundle-title-link" href="<%= detailURL %>" data-catalog-return-link><%= item.title %></a>
+                <% if (isDemo) { %><span class="badge bg-info text-dark d-table mt-1">Demonstration</span><% } %>
+              </th>
+              <td class="bundle-type-cell"><% if (item.type?.trim()) { %><%= item.type %><% } else { %><span aria-label="Type not provided">—</span><% } %></td>
+              <td class="bundle-description-cell"><%= item.description?.trim() || '—' %></td>
+              <td><%= item.platform_name %></td>
+              <td class="bundle-keywords-cell">
+                <% (item.keywords || []).forEach((keyword, index) => { %><%= index ? ', ' : '' %><a href="<%= keywordURL(keyword) %>"><%= keyword %></a><% }); %>
+                <% if (!item.keywords?.length) { %>—<% } %>
+              </td>
+              <td><a class="btn btn-sm btn-outline-primary" href="<%= detailURL %>" data-catalog-return-link aria-label="View <%= item.title %>">View</a></td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </div>
+    <%- include('../partials/catalog-pagination', { paginationLabel: 'Bundles catalog' }) %>
+  </main>
+
+  <% if (admin) { %>
+    <dialog id="bundleDeletePreview" class="catalog-delete-modal bundle-delete-preview p-0" aria-labelledby="bundleDeleteHeading" aria-describedby="bundleDeleteWarning">
+      <div class="modal-content">
+        <div class="modal-header"><h2 id="bundleDeleteHeading" class="modal-title fs-5">Deletion preview</h2></div>
+        <div class="modal-body">
+          <p id="bundleDeleteWarning">Preview only. Deletion is disabled for the Bundles Catalog.</p>
+          <p id="bundleDeleteCount" class="fw-semibold"></p>
+          <ul id="bundleDeleteRecords" class="mb-0"></ul>
+        </div>
+        <form method="dialog" class="modal-footer"><button type="submit" class="btn btn-outline-secondary" autofocus>Close preview</button></form>
+      </div>
+    </dialog>
+    <script src="/js/bundle-catalog-selection.js" defer></script>
+  <% } %>
+  <script src="/js/catalog-pagination.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+  <%- include('../partials/footer') -%>
+</body>
+</html>

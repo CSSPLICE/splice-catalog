@@ -1,0 +1,16 @@
+<% if (materials.length) { %>
+  <aside class="bundle-related-materials" data-bundle-related aria-label="Related materials for <%= scopeTitle %>">
+    <p class="bundle-related-label">Related materials</p>
+    <ul class="bundle-related-list">
+      <% materials.forEach(material => { %>
+        <li>
+          <%- include('./bundle-icon', { icon: material.format === 'Presentation slides' ? 'slides' : 'notes', large: false }) %>
+          <div>
+            <a href="<%= material.href %>" data-bundle-companion-link><%= material.title %></a>
+            <span class="bundle-contents-kind"><%= material.format %></span>
+          </div>
+        </li>
+      <% }); %>
+    </ul>
+  </aside>
+<% } %>

@@ -14,6 +14,7 @@ import { In, QueryFailedError, type EntityManager } from 'typeorm';
 import { ValidationResults } from '../db/entities/ValidationResults.js';
 import { SearchController } from './SearchController.js';
 import { bundleRelationships } from '../services/BundleRelationshipService.js';
+import { contentBundleNavigation } from '../services/bundleNavigation.js';
 import {
   CatalogScopeError,
   catalogFingerprint,
@@ -642,6 +643,9 @@ export class CatalogController {
 
       return res.render('pages/item', {
         ...catalogRenderHelpers,
+        bundleNavigation: req.app?.locals.bundlesPrototypeEnabled
+          ? await contentBundleNavigation(item.persistentID, req.query ?? {})
+          : null,
         returnTo: catalogReturnPath(req.originalUrl || `/catalog/item/${idNumber}`),
         catalogBackURL: catalogCollectionReturnPath(req.query?.returnTo),
         item,

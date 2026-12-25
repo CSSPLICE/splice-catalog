@@ -1,0 +1,33 @@
+<% if (!children.length) { %>
+  <p class="text-muted mb-0">No linked contents are available.</p>
+<% } else { %>
+  <ol class="bundle-contents-list" role="list">
+    <% children.forEach(child => { const resource = child.type === 'resource'; %>
+      <li class="bundle-contents-node bundle-contents-<%= child.type %>">
+        <div class="bundle-contents-entry">
+          <% if (child.childrenURL) { %>
+            <button type="button" class="bundle-contents-toggle" aria-expanded="false" aria-label="Expand <%= child.title %>" data-bundle-title="<%= child.title %>" data-bundle-contents="<%= child.childrenURL %>">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+            </button>
+          <% } else { %>
+            <span class="bundle-contents-toggle-space"></span>
+          <% } %>
+          <%- include('./bundle-icon', { icon: child.icon || child.type, large: false }) %>
+          <div class="bundle-contents-text">
+            <a class="bundle-contents-title" href="<%= child.href %>" data-bundle-link><%= child.title %></a>
+            <span class="bundle-contents-kind"><%= child.featureLabel || child.type %></span>
+          </div>
+          <% if (resource) { %>
+            <a class="bundle-new-tab" href="<%= child.href %>" target="_blank" rel="noopener noreferrer" data-bundle-new-tab aria-label="Open <%= child.title %> in a new tab" title="Open in new tab"><span aria-hidden="true">↗</span><span class="d-none d-md-inline">New tab</span></a>
+          <% } %>
+        </div>
+        <% if (child.related?.length) { %>
+          <%- include('./bundle-related-materials', { materials: child.related, scopeTitle: child.title }) %>
+        <% } %>
+        <% if (child.childrenURL) { %>
+          <div class="bundle-contents-children" hidden></div>
+        <% } %>
+      </li>
+    <% }); %>
+  </ol>
+<% } %>

@@ -149,12 +149,13 @@
     let table = document.querySelector('table[data-catalog-paginated]');
     if (!table) return;
     const catalog = table.dataset.catalogPaginated;
-    let rows = [...table.tBodies[0].querySelectorAll('tr[data-catalog-record-id]')];
+    const rowSelector = 'tr[data-catalog-record-id], tr[data-catalog-demonstration]';
+    let rows = [...table.tBodies[0].querySelectorAll(rowSelector)];
     let { page, pageSize } = readState();
     function returnLinks() {
       const returnTo = location.pathname + location.search + location.hash;
       rows.forEach((row) => {
-        row.querySelectorAll('a[data-usage-entry-click], .catalog-row-edit').forEach((link) => {
+        row.querySelectorAll('a[data-usage-entry-click], .catalog-row-edit, a[data-catalog-return-link]').forEach((link) => {
           const url = new URL(link.href);
           url.searchParams.set('returnTo', returnTo);
           link.href = url.pathname + url.search;
@@ -191,7 +192,7 @@
         const cell = row.insertCell();
         cell.colSpan = table.tHead.rows[0].cells.length;
         cell.className = 'text-center';
-        cell.textContent = 'No results found.';
+        cell.textContent = table.dataset.catalogEmptyMessage || 'No results found.';
       }
       updateURL();
       document.dispatchEvent(new Event('catalog:page-rendered'));
@@ -208,7 +209,7 @@
       onChange: render,
     });
     window.catalogTablePagination = {
-      allRows: () => [...rows],
+      allRows: () => rows.filter((row) => row.hasAttribute('data-catalog-record-id')),
       visibleRows: () => [...table.tBodies[0].querySelectorAll('tr[data-catalog-record-id]')],
       setBlocked: pager.setBlocked,
       replaceTable(next) {
@@ -216,7 +217,7 @@
         disposeDropdowns();
         table.replaceWith(next);
         table = next;
-        rows = [...table.tBodies[0].querySelectorAll('tr[data-catalog-record-id]')];
+        rows = [...table.tBodies[0].querySelectorAll(rowSelector)];
         render();
       },
     };

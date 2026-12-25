@@ -9,6 +9,7 @@ import { validate } from 'class-validator';
 import { ResponseUtil } from '../utils/Response.js';
 import { slc_tools_catalog } from '../db/entities/SLCToolsCatalog.js';
 import { dataset_catalog } from '../db/entities/DatasetCatalog.js';
+import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { CreateDatasetCatalogDTO } from '../dtos/DatasetCatalogDTO.js';
 import { reviewController } from './ReviewController.js';
 import { ValidationManager } from '../services/ValidationManager.js';
@@ -38,19 +39,26 @@ export class ViewController {
   }
 
   async homeView(req: Request, res: Response) {
-    // Fetch counts from the database
-    const toolCatalogCount = await AppDataSource.getRepository(slc_tools_catalog).count();
-    const slcItemCount = await AppDataSource.getRepository(slc_item_catalog).count();
-    const datasetCount = await AppDataSource.getRepository(dataset_catalog).count();
-    //#to do Fetch dataset count similarly
-
-    // Render the home page with counts
-    res.render('pages/index', {
-      title: 'Home',
-      toolCatalogCount: toolCatalogCount,
-      slcItemCount: slcItemCount,
-      datasetCount: datasetCount, // to be replaced with actual dataset count
-    });
+    const showBundles = req.app.locals.bundlesPrototypeEnabled === true;
+    try {
+      const [catalogCount, slcItemCount, datasetCount] = await Promise.all([
+        showBundles
+          ? AppDataSource.getRepository(slc_bundle_catalog).count()
+          : AppDataSource.getRepository(slc_tools_catalog).count(),
+        AppDataSource.getRepository(slc_item_catalog).count(),
+        AppDataSource.getRepository(dataset_catalog).count(),
+      ]);
+      res.render('pages/index', {
+        title: 'Home',
+        bundleCatalogCount: showBundles ? catalogCount : undefined,
+        toolCatalogCount: showBundles ? undefined : catalogCount,
+        slcItemCount,
+        datasetCount,
+      });
+    } catch (error) {
+      logger.error('Failed to load homepage catalog counts:', error);
+      res.status(500).send('Catalog counts are unavailable.');
+    }
   }
 
   async uploadView(req: Request, res: Response) {

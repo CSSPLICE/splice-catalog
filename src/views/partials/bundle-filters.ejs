@@ -1,0 +1,42 @@
+<aside class="offcanvas offcanvas-start catalog-filter-drawer" tabindex="-1" id="catalogFilterDrawer" aria-labelledby="catalogFilterHeading">
+  <div class="offcanvas-header">
+    <h2 id="catalogFilterHeading" class="offcanvas-title fs-4">Filters</h2>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close filters"></button>
+  </div>
+  <div class="offcanvas-body">
+    <form id="bundleFilters" action="/bundlecatalog/" method="get" class="d-grid gap-3">
+      <div>
+        <label for="bundleQuery" class="form-label">Title, description, or keyword</label>
+        <input id="bundleQuery" type="search" name="query" class="form-control" value="<%= filters.query %>" maxlength="255">
+      </div>
+      <div>
+        <label for="bundleType" class="form-label">Type</label>
+        <select id="bundleType" name="type" class="form-select">
+          <option value="">Any type</option>
+          <option value="unset" <%= filters.type === 'unset' ? 'selected' : '' %>>Type not provided</option>
+          <% typeChoices.forEach(type => { const value = 'type:' + type; %>
+            <option value="<%= value %>" <%= filters.type === value ? 'selected' : '' %>><%= type %></option>
+          <% }); %>
+        </select>
+      </div>
+      <div>
+        <label for="bundlePlatform" class="form-label">Platform</label>
+        <select id="bundlePlatform" name="platform" class="form-select">
+          <option value="">Any platform</option>
+          <% platformChoices.forEach(platform => { %><option value="<%= platform %>" <%= filters.platform === platform ? 'selected' : '' %>><%= platform %></option><% }); %>
+        </select>
+      </div>
+      <div>
+        <label for="bundleKeyword" class="form-label">Keyword</label>
+        <select id="bundleKeyword" name="keyword" class="form-select">
+          <option value="">Any keyword</option>
+          <% keywordChoices.forEach(keyword => { %><option value="<%= keyword %>" <%= filters.keyword === keyword ? 'selected' : '' %>><%= keyword %></option><% }); %>
+        </select>
+      </div>
+    </form>
+  </div>
+  <div class="catalog-filter-footer">
+    <a class="btn btn-outline-secondary" href="/bundlecatalog/">Clear all</a>
+    <button type="submit" form="bundleFilters" class="btn btn-primary">Show results</button>
+  </div>
+</aside>

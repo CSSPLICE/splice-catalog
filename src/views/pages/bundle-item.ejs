@@ -1,0 +1,123 @@
+<%- include('../partials/head') -%>
+<body>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/bundle-catalog.css">
+  <%- include('../partials/header') -%>
+  <main class="container bundle-detail my-4">
+    <nav aria-label="Breadcrumb">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="/">Home</a></li>
+        <li class="breadcrumb-item"><a href="<%= catalogURL %>">Bundles Catalog</a></li>
+        <% if (demo && demoRoot && bundleTrail.length === 1) { %><li class="breadcrumb-item"><a href="<%= demoRoot %>">Data Structures in Practice</a></li><% } %>
+        <% bundleTrail.slice(0, -1).forEach((link, index) => { %>
+          <% const params = new URLSearchParams(bundleTrail.slice(0, index + 1).map(ancestor => ['bundleTrail', ancestor.href])); %>
+          <li class="breadcrumb-item"><a href="<%= link.href + '?' + params %>"><%= link.title %></a></li>
+        <% }); %>
+        <li class="breadcrumb-item active" aria-current="page"><%= entry.title %></li>
+      </ol>
+    </nav>
+
+    <% if (companionReturn) { %>
+      <div class="bundle-content-origin">
+        <a class="btn btn-sm btn-outline-primary" href="<%= companionReturn.href %>" data-companion-return>← Back to Bundle</a>
+        <span>Opened from <strong><%= companionReturn.trail.at(-1).title %></strong></span>
+      </div>
+    <% } %>
+
+    <% const headerIcon = entry.format === 'Presentation slides' ? 'slides' : entry.format === 'Course notes' ? 'notes' : ['book', 'chapter', 'section'].includes(entry.type) ? entry.type : 'resource'; %>
+    <header class="bundle-detail-heading">
+      <%- include('../partials/bundle-icon', { icon: headerIcon, large: true }) %>
+      <div class="bundle-heading-main">
+        <p class="bundle-heading-type"><span><%= entry.type || 'Bundle' %></span><% if (entry.format) { %> <span aria-hidden="true">·</span> <%= entry.format %><% } %><% if (demo) { %> <span aria-hidden="true">·</span> Synthetic demonstration<% } %></p>
+        <h1><%= entry.title %></h1>
+        <% if (entry.description?.trim()) { %><p class="bundle-intro"><%= entry.description %></p><% } %>
+        <p class="bundle-heading-meta">
+          <% if (entry.platform_name) { %><strong><%= entry.platform_name %></strong><% } %>
+          <% if (entry.author?.length) { %><span><%= entry.author.join(', ') %></span><% } %>
+        </p>
+      </div>
+      <% if (resourceURL) { %><a class="btn btn-primary" href="<%= resourceURL %>" target="_blank" rel="noopener noreferrer">Open resource <span aria-hidden="true">↗</span></a>
+      <% } else if (demo && children.length) { %><a class="btn btn-outline-primary" href="#bundleContentsHeading">Browse contents</a>
+      <% } else if (demo && entry.reading?.length) { %><a class="btn btn-outline-primary" href="#bundleReadingHeading">Open reading</a><% } %>
+    </header>
+
+    <div class="row g-4 mt-2">
+      <div class="col-lg-8">
+        <% const proseOnly = demo && entry.type === 'section' && entry.reading?.length && !hasDeclaredContent; %>
+        <% if (entry.reading?.length) { %>
+          <section class="bundle-reading" aria-labelledby="bundleReadingHeading">
+            <h2 id="bundleReadingHeading" class="h4"><%= proseOnly ? 'Reading' : 'Reading and notes' %></h2>
+            <% entry.reading.forEach(paragraph => { %><p><%= paragraph %></p><% }); %>
+          </section>
+        <% } %>
+        <% if (!proseOnly) { %>
+          <section class="bundle-contents-panel" aria-labelledby="bundleContentsHeading">
+            <div class="bundle-contents-heading">
+              <h2 id="bundleContentsHeading" class="h4 mb-0">Contents</h2>
+              <div data-bundle-tree-controls class="bundle-tree-controls" hidden>
+                <button id="bundleExpandAll" type="button" class="btn btn-sm btn-outline-secondary">Expand all</button>
+                <button id="bundleCollapseAll" type="button" class="btn btn-sm btn-outline-secondary">Collapse all</button>
+                <span id="bundleTreeStatus" role="status" class="visually-hidden"></span>
+              </div>
+            </div>
+            <% if (children.length || related.length) { %>
+              <div data-bundle-tree data-bundle-trail="<%= JSON.stringify(bundleTrail) %>">
+                <%- include('../partials/bundle-related-materials', { materials: related, scopeTitle: title }) %>
+                <% if (children.length) { %><%- include('../partials/bundle-contents', { children }) %><% } %>
+              </div>
+            <% } else { %>
+              <p class="text-muted"><%= hasDeclaredContent ? 'The linked Content records are unavailable in this database.' : 'No contents have been declared for this Bundle.' %></p>
+            <% } %>
+          </section>
+        <% } else if (related.length) { %>
+          <div data-bundle-tree data-bundle-trail="<%= JSON.stringify(bundleTrail) %>">
+            <%- include('../partials/bundle-related-materials', { materials: related, scopeTitle: title }) %>
+          </div>
+        <% } %>
+      </div>
+      <aside class="col-lg-4 d-flex flex-column gap-4 bundle-detail-sidebar">
+        <% if (supportedScopes.length) { %>
+          <section class="card bundle-detail-card p-3 p-md-4" aria-labelledby="bundleSupportsHeading">
+            <h2 id="bundleSupportsHeading" class="h5">Supports in the textbook</h2>
+            <p class="small text-muted">Prototype associations</p>
+            <ul class="mb-0 ps-3">
+              <% supportedScopes.forEach(scope => { %>
+                <li><a href="<%= scope.href %>"><%= scope.title %></a> <span class="bundle-contents-kind"><%= scope.type %></span></li>
+              <% }); %>
+            </ul>
+          </section>
+        <% } %>
+        <section class="card bundle-detail-card p-3 p-md-4" aria-labelledby="bundleDetailsHeading">
+          <h2 id="bundleDetailsHeading" class="h5">Bundle details</h2>
+          <% const details = [
+            ['Type', entry.type?.trim() ? null : 'Not provided'], ['Institution', entry.institution], ['License', entry.license, licenseURL],
+            ['Keywords', entry.keywords], ['Features', entry.features], ['Natural language', entry.natural_language],
+            ['Programming language', entry.programming_language], ['Original resource URL', entry.url, resourceURL],
+          ]; %>
+          <dl class="bundle-metadata mb-0">
+            <% details.forEach(([label, value, href]) => { if (!value || (Array.isArray(value) && !value.length)) return; %>
+              <dt><%= label %></dt>
+              <dd>
+                <% if (href) { %><a href="<%= href %>" target="_blank" rel="noopener noreferrer"><%= value %></a>
+                <% } else { %><%= Array.isArray(value) ? value.join(', ') : value %><% } %>
+              </dd>
+            <% }); %>
+          </dl>
+        </section>
+
+        <section class="card bundle-detail-card p-3 p-md-4" aria-labelledby="bundleParentsHeading">
+          <h2 id="bundleParentsHeading" class="h5">Appears in</h2>
+          <% if (parents.length) { %>
+            <ul class="mb-0 ps-3">
+              <% parents.forEach(parent => { %><li><a href="<%= parent.href %>"><%= parent.title %></a></li><% }); %>
+            </ul>
+          <% } else { %><p class="text-muted mb-0">No immediate parent Bundles.</p><% } %>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script src="/js/bundle-contents.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+  <%- include('../partials/footer') -%>
+</body>
+</html>
