@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { In, type DataSource, type EntityManager } from 'typeorm';
 import { AppDataSource } from '../db/data-source.js';
+import { BundleSearch } from './BundleSearch.js';
 import { bundle_contents } from '../db/entities/BundleContents.js';
 import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { roles } from '../middleware/middleware.js';
@@ -94,7 +95,19 @@ export class BundleService {
   constructor(
     private readonly db: DataSource = AppDataSource,
     private readonly relationships = new BundleRelationshipService(db),
+    private readonly search = db === AppDataSource ? new BundleSearch(db) : undefined,
   ) {}
+
+  private async syncSearch(ids: number[]) {
+    if (!this.search) return;
+    try {
+      await this.search.sync(ids);
+      return true;
+    } catch (error) {
+      console.error(`Bundle search sync failed for ${this.search.uid} IDs ${ids.join(', ')}:`, error);
+      return false;
+    }
+  }
 
   async getBundle(persistentID: string) {
     assertPersistentID(persistentID);
@@ -149,7 +162,7 @@ export class BundleService {
     authorize(actor, roles.contributor);
     assertPersistentID(persistentID);
     const { metadata, contains } = parsePatch(patch);
-    return this.relationships.transaction(async (manager) => {
+    const result = await this.relationships.transaction(async (manager) => {
       const repo = manager.getRepository(slc_bundle_catalog);
       const existing = await repo.findOne({ where: { persistentID }, lock: { mode: 'pessimistic_write' } });
       if (existing) authorize(actor, roles.admin);
@@ -179,6 +192,8 @@ export class BundleService {
       );
       return { bundle, created: !existing, ...(await this.relationships.view(manager, bundle)) };
     });
+    const searchSynced = await this.syncSearch([result.bundle.id]);
+    return searchSynced === undefined ? result : { ...result, searchSynced };
   }
 
   async replaceMemberships(actor: BundleActor | null, persistentID: string, revision: string, contains: string[]) {
@@ -242,11 +257,13 @@ export class BundleService {
   async deleteBundle(actor: BundleActor | null, persistentID: string) {
     authorize(actor, roles.admin);
     assertPersistentID(persistentID);
-    await this.relationships.transaction(async (manager) => {
+    const id = await this.relationships.transaction(async (manager) => {
       const bundle = await this.lockBundle(manager, persistentID);
       await this.relationships.removeIncoming(manager, 'SLCBundle', [bundle]);
       await manager.getRepository(slc_bundle_catalog).delete(bundle.id);
+      return bundle.id;
     });
+    await this.syncSearch([id]);
   }
 
   async previewDeletion(actor: BundleActor | null, ids: number[]) {
@@ -256,15 +273,16 @@ export class BundleService {
 
   async deleteSelected(actor: BundleActor | null, ids: number[], revision: string, expiresAt = Infinity) {
     authorize(actor, roles.admin);
-    return this.relationships.transaction(async (manager) => {
+    await this.relationships.transaction(async (manager) => {
       const current = await this.deletionPlan(manager, ids);
       if (revision !== current.revision || expiresAt <= Date.now()) {
         throw new CatalogScopeError('Bundles or membership relationships changed. Create a new preview.', 409);
       }
       await this.relationships.removeIncoming(manager, 'SLCBundle', current.records);
       await manager.getRepository(slc_bundle_catalog).delete(ids);
-      return ids;
     });
+    await this.syncSearch(ids);
+    return ids;
   }
 
   private async deletionPlan(manager: EntityManager, ids: number[]) {

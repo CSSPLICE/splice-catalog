@@ -5,6 +5,8 @@ import { OntologyRelations } from '../db/entities/OntologyRelation.js';
 import type { OntologyNode } from '../utils/catalogSearch.js';
 
 export class OntologyController {
+  constructor(private readonly db = AppDataSource) {}
+
   // Fetch ontology tiles data for parents
   async getOntologyTilesData(req: Request, res: Response) {
     try {
@@ -147,8 +149,8 @@ export class OntologyController {
 
   /** Shared with catalog matching; failures propagate instead of dropping keyword criteria. */
   async loadOntologyTree(): Promise<OntologyNode[]> {
-    const ontologyRepository = AppDataSource.getRepository(OntologyClasses);
-    const relationRepository = AppDataSource.getRepository(OntologyRelations);
+    const ontologyRepository = this.db.getRepository(OntologyClasses);
+    const relationRepository = this.db.getRepository(OntologyRelations);
     const excludedLabels = this.excludedLabels().map((label) => label.toLowerCase());
 
     const classes = await ontologyRepository.find({

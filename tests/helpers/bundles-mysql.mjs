@@ -6,10 +6,41 @@ import { DataSource } from 'typeorm';
 import { AppDataSource } from '../../src/db/data-source.ts';
 import { slc_item_catalog } from '../../src/db/entities/SLCItemCatalog.ts';
 import { contentMetadata } from '../fixtures/bundles-catalog.mjs';
+import { startDisposableMysqlContainer } from './disposable-mysql-container.mjs';
 
 export const bundlesMysqlEnabled = process.env.BUNDLES_TEST_MYSQL === 'disposable';
+export const bundlesMysqlManaged = process.env.BUNDLES_TEST_MYSQL_MANAGED === '1';
 
 export async function bundlesMysql(t) {
+  let container;
+  let admin;
+  const rootSchemas = [];
+  t.after(async () => {
+    try {
+      try {
+        for (const close of rootSchemas) await close();
+      } finally {
+        await admin?.end();
+      }
+    } finally {
+      await container?.stop();
+    }
+  });
+  if (bundlesMysqlManaged) {
+    const publishPort = process.env.BUNDLES_TEST_MYSQL_PORT
+      ? Number(process.env.BUNDLES_TEST_MYSQL_PORT)
+      : undefined;
+    if (publishPort !== undefined && (!Number.isInteger(publishPort) || publishPort === 3306))
+      throw new Error('BUNDLES_TEST_MYSQL_MANAGED requires an unused non-3306 port or no fixed port');
+    container = await startDisposableMysqlContainer({
+      namePrefix: process.env.BUNDLES_TEST_MYSQL_CONTAINER_PREFIX || 'splice-bundles-test-mysql',
+      password: process.env.BUNDLES_TEST_MYSQL_PASSWORD || 'local-test-only',
+      publishPort,
+    });
+    process.env.BUNDLES_TEST_MYSQL_PORT = String(container.port);
+    process.env.BUNDLES_TEST_MYSQL_PASSWORD = container.password;
+    t.diagnostic?.(`Managed disposable MySQL ${container.name} on 127.0.0.1:${container.port}`);
+  }
   const port = Number(process.env.BUNDLES_TEST_MYSQL_PORT);
   assert.ok(Number.isInteger(port) && port > 1024 && port <= 65535 && port !== 3306, 'Use a dedicated MySQL port');
   const connection = {
@@ -18,15 +49,7 @@ export async function bundlesMysql(t) {
     user: 'root',
     password: process.env.BUNDLES_TEST_MYSQL_PASSWORD ?? '',
   };
-  const admin = await mysql.createConnection(connection);
-  const rootSchemas = [];
-  t.after(async () => {
-    try {
-      for (const close of rootSchemas) await close();
-    } finally {
-      await admin.end();
-    }
-  });
+  admin = await mysql.createConnection(connection);
   const [[{ version }]] = await admin.query('SELECT VERSION() AS version');
   assert.match(version, /^8\./);
   t.diagnostic(`MySQL ${version}`);

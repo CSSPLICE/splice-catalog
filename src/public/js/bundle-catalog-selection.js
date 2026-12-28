@@ -8,60 +8,97 @@
   const previewButton = byId('catalogBulkDelete');
   const clearButton = byId('catalogClearSelection');
   const preview = byId('bundleDeletePreview');
-  const matchingRows = () => window.catalogTablePagination.allRows();
-  const visibleRows = () => window.catalogTablePagination.visibleRows();
-  const checkbox = (row) => row.querySelector('.catalog-select-record');
-  const selectedRows = (rows) => rows.filter((row) => checkbox(row).checked);
-
-  function updateCheckbox(control, rows) {
-    const count = selectedRows(rows).length;
-    control.disabled = rows.length === 0;
-    control.checked = rows.length > 0 && count === rows.length;
-    control.indeterminate = count > 0 && count < rows.length;
+  const total = Number(toolbar.dataset.matched);
+  const stateURL = new URL(toolbar.dataset.matchesUrl, location.origin);
+  stateURL.searchParams.delete('sort');
+  const key = `bundle-selection:${stateURL.pathname}${stateURL.search}`;
+  let selected = new Map();
+  try {
+    selected = new Map(JSON.parse(sessionStorage.getItem(key) ?? '[]'));
+  } catch {
+    // Selection still works on the current page when browser storage is unavailable.
   }
+  const visible = [...document.querySelectorAll('tr[data-catalog-record-id]')].map((row) => ({
+    row,
+    id: Number(row.dataset.catalogRecordId),
+    title: row.querySelector('.bundle-title-link').textContent.trim(),
+    checkbox: row.querySelector('.catalog-select-record'),
+  }));
+  let loading = false;
 
-  function sync() {
-    const rows = matchingRows();
-    const selectedCount = selectedRows(rows).length;
-    for (const row of rows) {
-      checkbox(row).disabled = false;
-      row.classList.toggle('catalog-row-selected', checkbox(row).checked);
+  function update(message) {
+    for (const { row, id, checkbox } of visible) {
+      checkbox.checked = selected.has(id);
+      checkbox.disabled = loading;
+      row.classList.toggle('catalog-row-selected', checkbox.checked);
     }
-    updateCheckbox(pageCheckbox, visibleRows());
-    updateCheckbox(matchingCheckbox, rows);
-    previewButton.disabled = clearButton.disabled = selectedCount === 0;
-    byId('catalogBulkDeleteLabel').textContent = `Delete records (${selectedCount})`;
-    byId('catalogSelectionSummary').textContent = `${selectedCount} selected across all pages`;
+    const visibleSelected = visible.filter(({ id }) => selected.has(id)).length;
+    pageCheckbox.disabled = loading || !visible.length;
+    pageCheckbox.checked = visible.length > 0 && visibleSelected === visible.length;
+    pageCheckbox.indeterminate = visibleSelected > 0 && visibleSelected < visible.length;
+    matchingCheckbox.disabled = loading;
+    matchingCheckbox.checked = selected.size === total;
+    matchingCheckbox.indeterminate = selected.size > 0 && selected.size < total;
+    previewButton.disabled = clearButton.disabled = loading || selected.size === 0;
+    byId('catalogBulkDeleteLabel').textContent = `Delete records (${selected.size})`;
+    byId('catalogSelectionSummary').textContent = message ?? `${selected.size} selected across all pages`;
     toolbar.hidden = false;
+    try {
+      if (selected.size) sessionStorage.setItem(key, JSON.stringify([...selected]));
+      else sessionStorage.removeItem(key);
+    } catch {
+      // Keep selection on this page.
+    }
   }
 
-  function select(rows, checked) {
-    rows.forEach((row) => {
-      checkbox(row).checked = checked;
+  for (const { id, title, checkbox } of visible) {
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selected.set(id, title);
+      else selected.delete(id);
+      update();
     });
-    sync();
   }
-
-  document.addEventListener('catalog:page-rendered', sync);
-  document.addEventListener('change', (event) => {
-    if (event.target === pageCheckbox) select(visibleRows(), pageCheckbox.checked);
-    else if (event.target === matchingCheckbox) select(matchingRows(), matchingCheckbox.checked);
-    else if (event.target.matches('.catalog-select-record')) sync();
+  pageCheckbox.addEventListener('change', () => {
+    for (const { id, title } of visible) {
+      if (pageCheckbox.checked) selected.set(id, title);
+      else selected.delete(id);
+    }
+    update();
+  });
+  matchingCheckbox.addEventListener('change', async () => {
+    if (!matchingCheckbox.checked) {
+      selected.clear();
+      update();
+      return;
+    }
+    loading = true;
+    update('Loading matching Bundles…');
+    let message;
+    try {
+      const response = await fetch(toolbar.dataset.matchesUrl);
+      if (!response.ok) throw new Error(await response.text());
+      selected = new Map((await response.json()).map(({ id, title }) => [id, title]));
+    } catch (error) {
+      message = error.message || 'Could not load matching Bundles.';
+    } finally {
+      loading = false;
+      update(message);
+    }
   });
   clearButton.addEventListener('click', () => {
-    select(matchingRows(), false);
+    selected.clear();
+    update();
     pageCheckbox.focus();
   });
   previewButton.addEventListener('click', () => {
-    const selected = selectedRows(matchingRows());
-    byId('bundleDeleteCount').textContent =
-      `${selected.length} selected ${selected.length === 1 ? 'Bundle' : 'Bundles'}`;
-    const titles = selected.map((row) => {
+    byId('bundleDeleteCount').textContent = `${selected.size} selected ${selected.size === 1 ? 'Bundle' : 'Bundles'}`;
+    const titles = [...selected.values()].map((title) => {
       const li = document.createElement('li');
-      li.textContent = row.querySelector('.bundle-title-link').textContent.trim();
+      li.textContent = title;
       return li;
     });
     byId('bundleDeleteRecords').replaceChildren(...titles);
     preview.showModal();
   });
+  update();
 })();

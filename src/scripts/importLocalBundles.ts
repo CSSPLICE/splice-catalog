@@ -13,6 +13,7 @@ import {
   type MetadataFinding,
 } from '../services/BundleMetadata.js';
 import { BundleService, type BundlePatch } from '../services/BundleService.js';
+import type { BundleSearch } from '../services/BundleSearch.js';
 import { parseUploadJSON } from '../services/CatalogUpload.js';
 import { CatalogScopeError } from '../utils/catalogSearch.js';
 
@@ -25,10 +26,10 @@ type ImportRecord = {
   outcome: 'eligible' | 'committed' | 'skipped' | 'rejected';
 };
 
-export async function importLocalBundles(db: DataSource, json: string, apply = false) {
+export async function importLocalBundles(db: DataSource, json: string, apply = false, search?: BundleSearch) {
   const inputs = parseUploadJSON(json);
   const vocabulary = await loadBundleVocabulary(db);
-  const bundles = new BundleService(db);
+  const bundles = new BundleService(db, undefined, search);
   const repository = db.getRepository(slc_bundle_catalog);
   const before = await repository.count();
   const firstOccurrence = new Map<string, number>();
@@ -71,8 +72,16 @@ export async function importLocalBundles(db: DataSource, json: string, apply = f
     }
     try {
       // The create-only check runs under the relationship transaction lock.
-      await bundles.upsert(actor, persistentID, patch, null);
+      const result = await bundles.upsert(actor, persistentID, patch, null);
       record.outcome = 'committed';
+      if ('searchSynced' in result && result.searchSynced === false) {
+        record.findings.push({
+          property: 'record',
+          code: 'searchSyncFailed',
+          severity: 'light-warning',
+          message: `The Bundle committed. Retry search synchronization for ID ${result.bundle.id}.`,
+        });
+      }
     } catch (error) {
       if (error instanceof CatalogScopeError && error.status === 409) {
         record.outcome = 'skipped';

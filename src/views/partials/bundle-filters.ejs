@@ -5,8 +5,10 @@
   </div>
   <div class="offcanvas-body">
     <form id="bundleFilters" action="/bundlecatalog/" method="get" class="d-grid gap-3">
+      <% if (sort) { %><input type="hidden" name="sort" value="<%= sort %>"><% } %>
+      <% if (pageSize !== 25) { %><input type="hidden" name="itemsPerPage" value="<%= pageSize %>"><% } %>
       <div>
-        <label for="bundleQuery" class="form-label">Title, description, or keyword</label>
+        <label for="bundleQuery" class="form-label">Title, description, keyword, author, or feature</label>
         <input id="bundleQuery" type="search" name="query" class="form-control" value="<%= filters.query %>" maxlength="255">
       </div>
       <div>
@@ -23,16 +25,25 @@
         <label for="bundlePlatform" class="form-label">Platform</label>
         <select id="bundlePlatform" name="platform" class="form-select">
           <option value="">Any platform</option>
-          <% platformChoices.forEach(platform => { %><option value="<%= platform %>" <%= filters.platform === platform ? 'selected' : '' %>><%= platform %></option><% }); %>
+          <% filterChoices.platform.forEach(platform => { %><option value="<%= platform %>" <%= filters.platform === platform ? 'selected' : '' %>><%= platform %></option><% }); %>
         </select>
       </div>
       <div>
         <label for="bundleKeyword" class="form-label">Keyword</label>
         <select id="bundleKeyword" name="keyword" class="form-select">
           <option value="">Any keyword</option>
-          <% keywordChoices.forEach(keyword => { %><option value="<%= keyword %>" <%= filters.keyword === keyword ? 'selected' : '' %>><%= keyword %></option><% }); %>
+          <% filterChoices.keyword.forEach(keyword => { %><option value="<%= keyword %>" <%= filters.keyword === keyword ? 'selected' : '' %>><%= keyword %></option><% }); %>
         </select>
       </div>
+      <% Object.entries({ author: 'Author', institution: 'Institution', natural_language: 'Natural language', programming_language: 'Programming language', features: 'Feature' }).forEach(([field, label]) => { %>
+        <div>
+          <label for="bundleFilter-<%= field %>" class="form-label"><%= label %></label>
+          <select id="bundleFilter-<%= field %>" name="<%= field %>" class="form-select">
+            <option value="">Any <%= label.toLowerCase() %></option>
+            <% filterChoices[field].forEach(value => { %><option value="<%= value %>" <%= filters[field] === value ? 'selected' : '' %>><%= value %></option><% }); %>
+          </select>
+        </div>
+      <% }); %>
     </form>
   </div>
   <div class="catalog-filter-footer">

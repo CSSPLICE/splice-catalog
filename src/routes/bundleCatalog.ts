@@ -4,6 +4,7 @@ import { AppDataSource } from '../db/data-source.js';
 import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { BundleService } from '../services/BundleService.js';
+import { BundleSearch, bundleFacetFields, type BundleFilters, type BundleSort } from '../services/BundleSearch.js';
 import { bundleItemPath as itemPath, bundleReturnContext, readBundleTrail } from '../services/bundleNavigation.js';
 import {
   demoBook,
@@ -13,7 +14,8 @@ import {
   legacyDemoContentID,
 } from '../services/bundlePrototypeDemo.js';
 import { safeCatalogURL } from '../utils/catalogRendering.js';
-import { numericCatalogId } from '../utils/catalogSearch.js';
+import { CatalogScopeError, numericCatalogId } from '../utils/catalogSearch.js';
+import { parseSearchQuery } from '../utils/searchQuery.js';
 
 const catalogPath = '/bundlecatalog/';
 const textParam = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, 255) : '');
@@ -22,41 +24,39 @@ export function bundlesPrototypeEnabled(env = process.env) {
   return env.NODE_ENV === 'development' && env.PUBLIC_BUNDLES_PROTOTYPE === 'true';
 }
 
-function filtersFor(query: Request['query']) {
+function filtersFor(query: Request['query']): BundleFilters {
+  const type = textParam(query.type);
+  if (type && type !== 'unset' && !/^type:.+/.test(type)) {
+    throw new CatalogScopeError('Choose a valid Bundle type.');
+  }
   return {
-    query: textParam(query.query),
-    type: textParam(query.type),
+    query: parseSearchQuery(textParam(query.query)).query,
+    type,
     platform: textParam(query.platform),
     keyword: textParam(query.keyword),
+    author: textParam(query.author),
+    institution: textParam(query.institution),
+    natural_language: textParam(query.natural_language),
+    programming_language: textParam(query.programming_language),
+    features: textParam(query.features),
   };
 }
 
-function queryString(filters: ReturnType<typeof filtersFor>) {
+function queryString(filters: Record<string, string>) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
   return params.size ? `?${params}` : '';
 }
 
-type CatalogMetadata = Pick<slc_bundle_catalog, 'title' | 'type' | 'description' | 'platform_name' | 'keywords'>;
-
-function catalogResults<T extends CatalogMetadata>(records: T[], filters: ReturnType<typeof filtersFor>) {
+function matchingDemo(filters: BundleFilters) {
+  const record = demoCatalogEntry;
   const query = filters.query.toLowerCase();
-  return records.filter((record) => {
-    const typeMatches = !filters.type || filters.type === (record.type?.trim() ? `type:${record.type}` : 'unset');
-    return (
-      typeMatches &&
-      (!filters.platform || record.platform_name === filters.platform) &&
-      (!filters.keyword || record.keywords?.includes(filters.keyword)) &&
-      (!query ||
-        [record.title, record.description, ...(record.keywords ?? [])].some((value) =>
-          value?.toLowerCase().includes(query),
-        ))
-    );
-  });
-}
-
-function choices(values: (string | null)[]) {
-  return [...new Set(values.filter((value): value is string => !!value?.trim()))].sort((a, b) => a.localeCompare(b));
+  return (!filters.type || filters.type === `type:${record.type}`) &&
+    (!filters.platform || record.platform_name === filters.platform) &&
+    (!filters.keyword || record.keywords.includes(filters.keyword)) &&
+    !filters.author && !filters.institution && !filters.natural_language && !filters.programming_language && !filters.features &&
+    (!query || [record.title, record.description, ...record.keywords].some((value) => value.toLowerCase().includes(query)))
+    ? record : undefined;
 }
 
 function catalogBack(value: unknown) {
@@ -111,10 +111,9 @@ function publicContents(snapshot: Snapshot, content: Map<string, ContentRecord>)
   });
 }
 
-export function createBundleCatalogRouter(db: DataSource = AppDataSource) {
+export function createBundleCatalogRouter(db: DataSource = AppDataSource, search = new BundleSearch(db)) {
   const router = Router();
   const bundles = new BundleService(db);
-  const records = () => db.getRepository(slc_bundle_catalog).find({ order: { id: 'ASC' } });
 
   async function resolveContent(ids: readonly string[]) {
     const exact = new Set(ids);
@@ -151,27 +150,67 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource) {
   }
 
   get('/', async (req, res) => {
-    const allRecords = await records();
     const filters = filtersFor(req.query);
-    const [demonstration] = catalogResults([demoCatalogEntry], filters);
-    const filterOptions = [...allRecords, demoCatalogEntry];
+    const sort = sortFor(req.query);
+    const requestedSize = numericCatalogId(req.query.itemsPerPage);
+    const pageSize = requestedSize && [10, 25, 50, 100].includes(requestedSize) ? requestedSize : 25;
+    let page = Math.min(numericCatalogId(req.query.page) ?? 1, 101);
+    const demo = matchingDemo(filters);
+    const [catalogCount, facets] = await Promise.all([db.getRepository(slc_bundle_catalog).count(), search.facetChoices()]);
+    let result = await search.page(filters, sort, page, pageSize);
+    const resultCount = result.totalHits + (demo ? 1 : 0);
+    const lastPage = Math.max(1, Math.ceil(resultCount / pageSize));
+    if (page > lastPage) {
+      page = lastPage;
+      result = await search.page(filters, sort, page, pageSize);
+    }
+    const choices = (field: string, extra: string[]) =>
+      [...new Set([...Object.keys(facets[field] ?? {}), ...extra].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const filterChoices = Object.fromEntries(Object.entries(bundleFacetFields).map(([param, field]) => [param,
+      choices(field, [filters[param as keyof typeof bundleFacetFields], ...(param === 'keyword' ? demoCatalogEntry.keywords : [])]),
+    ]));
+    filterChoices.platform = choices('platform_name', [filters.platform, demoCatalogEntry.platform_name]);
+    const items = await search.rows(result.hits);
+    const criteria = queryString({ ...filters, sort });
     return res.render('pages/bundlecatalog', {
       title: 'Bundles Catalog',
-      items: catalogResults(allRecords, filters),
-      total: allRecords.length,
-      demonstration,
+      items,
+      total: catalogCount,
+      matched: result.totalHits,
+      resultCount,
+      page,
+      pageSize,
+      sort,
+      demonstration: page === lastPage ? demo : undefined,
       filters,
-      typeChoices: choices(filterOptions.map(({ type }) => type)),
-      platformChoices: choices(filterOptions.map(({ platform_name }) => platform_name)),
-      keywordChoices: choices(filterOptions.flatMap(({ keywords }) => keywords ?? [])),
-      downloadURL: `${catalogPath}download${queryString(filters)}`,
-      keywordURL: (keyword: string) => catalogPath + queryString({ ...filters, keyword }),
+      typeChoices: choices('type', [demoCatalogEntry.type, filters.type.startsWith('type:') ? filters.type.slice(5) : '']),
+      filterChoices,
+      downloadURL: `${catalogPath}download${criteria}`,
+      matchingURL: `${catalogPath}matches${criteria}`,
+      keywordURL: (keyword: string) => catalogPath + queryString({ ...filters, sort, keyword }),
     });
   });
 
   get('/download', async (req, res) => {
-    const results = catalogResults(await records(), filtersFor(req.query));
+    const results = await search.matchingRows(filtersFor(req.query), sortFor(req.query));
     return res.attachment('bundles-catalog.json').json(results.map(({ id: _id, ...metadata }) => metadata));
+  });
+
+  get('/matches', async (req, res) => {
+    if (!res.locals.user || !res.locals.isAdmin) return res.sendStatus(403);
+    const rows = await search.matchingRows(filtersFor(req.query), sortFor(req.query));
+    return res.json(rows.map(({ id, title }) => ({ id, title })));
+  });
+
+  function sortFor(query: Request['query']): BundleSort {
+    return query.sort === 'title:asc' || query.sort === 'title:desc' ? query.sort : '';
+  }
+
+  router.use((error: unknown, req: Request, res: Response, next: import('express').NextFunction) => {
+    if (!['/', '/download', '/matches'].includes(req.path)) return next(error);
+    if (error instanceof CatalogScopeError) return res.status(error.status).send(error.message);
+    console.error('Bundle search request failed:', error);
+    return res.status(503).send('Bundle search is temporarily unavailable. Retry this URL to keep your filters.');
   });
 
   async function item(req: Request, res: Response, fragment: boolean) {

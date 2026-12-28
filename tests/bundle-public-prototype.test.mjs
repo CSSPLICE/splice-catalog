@@ -8,18 +8,22 @@ import express from 'express';
 import puppeteer from 'puppeteer';
 import { bundlesPrototypeEnabled, createBundleCatalogRouter } from '../src/routes/bundleCatalog.ts';
 import { BundleService } from '../src/services/BundleService.ts';
+import { BundleSearch } from '../src/services/BundleSearch.ts';
 import { bundleItemPath, contentBundleNavigation } from '../src/services/bundleNavigation.ts';
 import { slc_bundle_catalog } from '../src/db/entities/SLCBundleCatalog.ts';
 import { bundlesMysql, bundlesMysqlEnabled, seedBundleTestContent } from './helpers/bundles-mysql.mjs';
+import { bundlesMeili, bundlesMeiliEnabled } from './helpers/bundles-meili.mjs';
 import { contentMetadata } from './fixtures/bundles-catalog.mjs';
 
 const catalog = '/bundlecatalog/';
 const demo = `${catalog}demo/data-structures-in-practice`;
 const chrome = process.env.CHROME_BIN;
+const chromeWS = process.env.PUBLIC_BUNDLES_BROWSER_WS;
 const bootstrap = resolve('node_modules/.cache/usage-dashboard');
 const dockerOrigin = process.env.PUBLIC_BUNDLES_DOCKER_ORIGIN;
+const browserOrigin = process.env.PUBLIC_BUNDLES_BROWSER_ORIGIN || dockerOrigin;
 const artifacts = process.env.PUBLIC_BUNDLES_SCREENSHOTS;
-const browserAvailable = !!(chrome && existsSync(chrome));
+const browserAvailable = !!(chromeWS || (chrome && existsSync(chrome)));
 const fixtureActor = { subject: 'prototype-fixture', roles: ['admin'] };
 
 test('the public prototype requires the development opt-in', () => {
@@ -29,7 +33,9 @@ test('the public prototype requires the development opt-in', () => {
 });
 
 async function withBrowser(origin, run) {
-  const browser = await puppeteer.launch({ executablePath: chrome, headless: true });
+  const browser = chromeWS
+    ? await puppeteer.connect({ browserWSEndpoint: chromeWS })
+    : await puppeteer.launch({ executablePath: chrome, headless: true });
   try {
     const page = await browser.newPage();
     const errors = [];
@@ -37,7 +43,14 @@ async function withBrowser(origin, run) {
     await page.setViewport({ width: 1440, height: 1050 });
     await page.setRequestInterception(true);
     page.on('request', async (request) => {
-      if (new URL(request.url()).origin === origin) return request.continue();
+      if (new URL(request.url()).origin === origin) {
+        if (!chromeWS || origin === browserOrigin) return request.continue();
+        const response = await fetch(request.url(), { headers: request.headers(), redirect: 'manual' });
+        const headers = Object.fromEntries(response.headers);
+        delete headers['content-encoding'];
+        delete headers['content-length'];
+        return request.respond({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) });
+      }
       const assets = {
         'https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css': ['bootstrap.min.css', 'text/css'],
         'https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js': [
@@ -79,11 +92,14 @@ async function withBrowser(origin, run) {
   }
 }
 
-test('Public Bundle prototype with disposable MySQL', { skip: !bundlesMysqlEnabled, timeout: 90_000 }, async (t) => {
+test('Public Bundle prototype with disposable MySQL and Meilisearch', { skip: !bundlesMysqlEnabled || !bundlesMeiliEnabled, timeout: 120_000 }, async (t) => {
   const { openSchema } = await bundlesMysql(t);
   const db = await openSchema(t);
   await db.runMigrations();
-  const bundles = new BundleService(db);
+  const { service, uid } = await bundlesMeili(t);
+  const search = new BundleSearch(db, uid, service);
+  await search.rebuild();
+  const bundles = new BundleService(db, undefined, search);
   const app = express();
   app.set('views', resolve('src/views'));
   app.set('view engine', 'ejs');
@@ -95,7 +111,7 @@ test('Public Bundle prototype with disposable MySQL', { skip: !bundlesMysqlEnabl
     res.locals.user = admin ? { nickname: 'Fixture administrator' } : null;
     next();
   });
-  app.use('/bundlecatalog', createBundleCatalogRouter(db));
+  app.use('/bundlecatalog', createBundleCatalogRouter(db, search));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((done) => server.close(done)));
@@ -237,7 +253,7 @@ test('Public Bundle prototype with disposable MySQL', { skip: !bundlesMysqlEnabl
         await page.click('#bundleDeletePreview button');
         await page.click('#catalogSelectPage');
         await text('#catalogSelectionSummary', '10 selected');
-        await page.click('[data-page-action="next"]');
+        await Promise.all([page.waitForNavigation(), page.click('[data-page-action="next"]')]);
         assert.equal(await page.$eval('#catalogSelectPage', (checkbox) => checkbox.checked), false);
         assert.equal(await page.$('[data-catalog-demonstration] .catalog-select-record'), null);
         await page.click('#catalogSelectMatching');
@@ -246,7 +262,7 @@ test('Public Bundle prototype with disposable MySQL', { skip: !bundlesMysqlEnabl
         await text('#bundleDeleteCount', '12 selected Bundles');
         assert.doesNotMatch(await page.$eval('#bundleDeleteRecords', (records) => records.textContent), /Prototype/);
         await page.click('#bundleDeletePreview button');
-        await page.click('[data-page-action="previous"]');
+        await Promise.all([page.waitForNavigation(), page.click('[data-page-action="previous"]')]);
         assert.equal(await page.$eval('#catalogSelectPage', (checkbox) => checkbox.checked), true);
         await page.click('#catalogClearSelection');
         assert.equal(await page.$eval('#catalogBulkDelete', (button) => button.disabled), true);
@@ -254,6 +270,12 @@ test('Public Bundle prototype with disposable MySQL', { skip: !bundlesMysqlEnabl
       });
     },
   );
+  await t.test('search outages preserve detail navigation and reject matching exports', async () => {
+    await service.deleteIndex(uid, true);
+    assert.equal((await request(catalog + '?query=fixture')).status, 503);
+    assert.equal((await request(catalog + 'download?query=fixture')).status, 503);
+    assert.equal((await request(catalog + 'item/' + book)).status, 200);
+  });
 });
 
 test(
@@ -261,7 +283,11 @@ test(
   { skip: !dockerOrigin || !browserAvailable, timeout: 120_000 },
   async (t) => {
     const provider = JSON.parse(await readFile('data/OpenDSABooks.json', 'utf8'));
-    await withBrowser(dockerOrigin, async ({ page, open, text, shot }) => {
+    const exportFromDocker = (url) => {
+      const { pathname, search } = new URL(url);
+      return fetch(dockerOrigin + pathname + search);
+    };
+    await withBrowser(browserOrigin, async ({ page, open, text, shot }) => {
       const titleLink = '.bundle-title-link';
       await t.test(
         'homepage and visitor list distinguish 11 catalog records from the discoverable demonstration',
@@ -285,7 +311,7 @@ test(
             demo,
           );
           const download = await page.$eval('#downloadResultsBtn', (link) => link.href);
-          assert.equal((await (await fetch(download)).json()).length, provider.length);
+          assert.equal((await (await exportFromDocker(download)).json()).length, provider.length);
           assert.equal(await page.$('#catalogBulkDelete'), null);
           assert.equal(await page.$('.catalog-select-record'), null);
           await shot('02-bundles-catalog-visitor');
@@ -293,9 +319,9 @@ test(
       );
 
       await t.test('filters, downloads, the shared page size and page navigation operate on Docker data', async () => {
-        await page.select('#itemsPerPage', '10');
+        await Promise.all([page.waitForNavigation(), page.select('#itemsPerPage', '10')]);
         await text('#recordCount', 'Showing 1–10 of 12 results');
-        await page.click('[data-page-action="next"]');
+        await Promise.all([page.waitForNavigation(), page.click('[data-page-action="next"]')]);
         await text('#recordCount', 'Showing 11–12 of 12 results');
         assert.equal(await page.$$eval(titleLink, (links) => links.length), 2);
         await Promise.all([page.waitForNavigation(), page.click('[data-catalog-demonstration] .btn')]);
@@ -306,12 +332,14 @@ test(
         await page.waitForSelector('#catalogFilterDrawer.show #bundleQuery', { visible: true });
         await page.type('#bundleQuery', 'CS3');
         await page.select('#bundlePlatform', 'OpenDSA');
+        await shot('04-bundle-search-filters');
         await Promise.all([page.waitForNavigation(), page.locator('button[form="bundleFilters"]').click()]);
         await text('#recordCount', 'of 3 results');
         const exportURL = await page.$eval('#downloadResultsBtn', (link) => link.href);
-        const exported = await (await fetch(exportURL)).json();
+        const exported = await (await exportFromDocker(exportURL)).json();
         assert.equal(exported.length, 3);
         assert.ok(exported.every(({ platform_name }) => platform_name === 'OpenDSA'));
+        await shot('04-bundle-search-results');
         await open(`${catalog}?query=nomatchingrecords`);
         await text('tbody', 'No Bundles match the current filters.');
         assert.equal(await page.$eval('#downloadResultsBtn', (button) => button.disabled), true);
@@ -610,7 +638,7 @@ test(
 
         const popupSelector = `#${await page.$eval(section, (toggle) => toggle.getAttribute('aria-controls'))} [data-bundle-new-tab][href^="/catalog/item/973?"]`;
         const [target] = await Promise.all([
-          page.browser().waitForTarget((target) => target.url().startsWith(dockerOrigin + '/catalog/item/973?')),
+          page.browser().waitForTarget((target) => target.url().startsWith(browserOrigin + '/catalog/item/973?')),
           page.click(popupSelector),
         ]);
         const popup = await target.page();

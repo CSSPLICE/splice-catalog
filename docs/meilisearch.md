@@ -1,30 +1,13 @@
-## Search Configuration (Meilisearch)
+# Meilisearch setup
 
-This project uses Meilisearch for high-performance, fuzzy full-text search.
+Set `MEILI_MASTER_KEY` in `.env`. The app reads `MEILISEARCH_HOST` and defaults to `http://meilisearch:7700` inside Compose. For an app running on the host against the development container, set `MEILISEARCH_HOST=http://127.0.0.1:7700`.
 
-### 1. Setup Environment
+With the development stack running, apply Content search settings and synonyms.
 
-In your .env file, ensure you have defined the following variables:
-MEILI_MASTER_KEY=masterKey123
-MEILI_HOST=http://meilisearch:7700
+```sh
+docker compose --profile catalog exec catalog yarn search:sync
+```
 
----
+The command submits settings for the Content `catalog` index. It loads synonyms from `src/scripts/search/synonyms.txt` by default. Set `MEILI_SYNONYMS_FILE` to use another file. This command does not backfill MySQL rows.
 
-### 2: Automated Search Syncs
-
-The search engine is automatically kept in sync with the MySQL database.
-
-Automatic Indexing: TypeORM lifecycle hooks are configured on the catalog entity. Any insertion, update, or deletion in the database (via OpenDSA, CodeCheck, or UI imports) is automatically reflected in Meilisearch in real-time.
-
-Database as Source of Truth: The system indexes the live state of the database, removing any dependency on static JSON files.
-
-### 3: Search Initialization & Aliases
-
-To initialize the search settings (ranking rules) and sync synonyms (e.g., "BST" <-> "Binary Search Tree")
-
-Sync Settings & Aliases: docker compose exec catalog yarn search:seed(Note: This command now initializes index settings and pulls aliases from the search_aliases table without requiring a local JSON file.)
-
-Managing Search Aliases
-View Aliases: docker compose exec db mysql -u splice -psplice splice -e "SELECT \* FROM search_aliases;"
-
-Add Alias: docker compose exec db mysql -u splice -psplice splice -e "INSERT INTO search_aliases (term, synonym) VALUES ('LL', 'Linked List');"
+For the development Bundles Catalog, run `docker compose --profile catalog exec catalog yarn search:bundles` to build its index from MySQL. See the [developer integration guide](meilisearch-integration-guide.md) for settings, synonyms, and recovery.

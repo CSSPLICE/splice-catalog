@@ -2,7 +2,7 @@
 <div class="catalog-results-settings d-flex justify-content-between align-items-center mb-3">
   <div id="recordCount" class="fw-semibold text-muted">
     <% const initialTotal = typeof initialResultCount === 'number' ? initialResultCount : 0; %>
-    Showing <%= initialTotal ? 1 : 0 %>–<%= initialTotal %> of <%= initialTotal %> results
+    Showing <%= initialTotal ? (typeof firstResult === 'number' ? firstResult : 1) : 0 %>–<%= typeof lastResult === 'number' ? lastResult : initialTotal %> of <%= initialTotal %> results
   </div>
 
   <div>

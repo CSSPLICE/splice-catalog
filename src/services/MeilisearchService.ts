@@ -7,13 +7,43 @@ export class MeilisearchService {
   private client: MeiliSearch;
   private index: Index;
 
-  constructor() {
-    this.client = new MeiliSearch({
+  constructor(
+    config: ConstructorParameters<typeof MeiliSearch>[0] = {
       host: process.env.MEILISEARCH_HOST || 'http://meilisearch:7700',
       apiKey: process.env.MEILI_MASTER_KEY,
-    });
+    },
+  ) {
+    this.client = new MeiliSearch(config);
 
     this.index = this.client.index('catalog');
+  }
+
+  indexFor(uid: string) {
+    return this.client.index(uid);
+  }
+
+  async waitForTask(taskUid: number, ignoreCode?: string) {
+    const task = await this.client.tasks.waitForTask(taskUid, { timeout: 60_000, interval: 100 });
+    if (task.status !== 'succeeded' && (!ignoreCode || task.error?.code !== ignoreCode)) {
+      throw new Error(`Meilisearch task ${taskUid}: ${task.error?.message ?? task.status}`);
+    }
+  }
+
+  async ensureIndex(uid: string) {
+    const index = this.indexFor(uid);
+    try {
+      await index.fetchInfo();
+    } catch (error) {
+      if ((error as Error & { cause?: { code?: string } }).cause?.code !== 'index_not_found') throw error;
+      await this.waitForTask((await this.client.createIndex(uid, { primaryKey: 'id' })).taskUid, 'index_already_exists');
+      await index.fetchInfo();
+    }
+    if (index.primaryKey !== 'id') throw new Error(`Unexpected primary key for ${uid}`);
+    return index;
+  }
+
+  async swapIndexes(left: string, right: string) {
+    await this.waitForTask((await this.client.swapIndexes([{ indexes: [left, right], rename: false }])).taskUid);
   }
 
   async indexCatalogItems(items: object[], waitForCompletion = false) {
@@ -61,12 +91,15 @@ export class MeilisearchService {
     await this.index.deleteDocument(id);
   }
 
-  async deleteIndex(indexName: string) {
+  async deleteIndex(indexName: string, waitForCompletion = false) {
     try {
-      await this.client.deleteIndex(indexName);
+      const task = await this.client.deleteIndex(indexName);
+      if (waitForCompletion) await this.waitForTask(task.taskUid, 'index_not_found');
       console.log(`Meilisearch: Index "${indexName}" deleted`);
     } catch (error) {
-      if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'index_not_found') throw error;
+      const code = (error as { code?: string; cause?: { code?: string } } | null)?.code ??
+        (error as { cause?: { code?: string } } | null)?.cause?.code;
+      if (code !== 'index_not_found') throw error;
     }
   }
 
@@ -172,7 +205,7 @@ export class MeilisearchService {
     return term.trim().toLowerCase();
   }
 
-  private addSymmetricAlias(map: Record<string, string[]>, leftRaw: string, rightRaw: string) {
+  addSymmetricAlias(map: Record<string, string[]>, leftRaw: string, rightRaw: string) {
     const left = this.normalizeAlias(leftRaw);
     const right = this.normalizeAlias(rightRaw);
     if (!left || !right || left === right) return;
@@ -192,7 +225,7 @@ export class MeilisearchService {
     return path.resolve(process.cwd(), 'src/scripts/search/synonyms.txt');
   }
 
-  private async loadSynonymsFromFile(): Promise<Record<string, string[]>> {
+  async loadSynonymsFromFile(): Promise<Record<string, string[]>> {
     const sourcePath = this.resolveAliasesPath();
     const fallbackDistPath = path.resolve(process.cwd(), 'dist/scripts/search/synonyms.txt');
 
@@ -213,7 +246,7 @@ export class MeilisearchService {
     }
 
     const raw = await fs.readFile(synonymsPath, 'utf8');
-    const map: Record<string, string[]> = {};
+    const map: Record<string, string[]> = Object.create(null);
     const lines = raw
       .split(/\r?\n/)
       .map((line) => line.trim())
