@@ -5,7 +5,7 @@ import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { BundleService } from '../services/BundleService.js';
 import { BundleSearch, bundleFacetFields, type BundleFilters, type BundleSort } from '../services/BundleSearch.js';
-import { bundleItemPath as itemPath, bundleReturnContext, readBundleTrail } from '../services/bundleNavigation.js';
+import { bundleItemPath as itemPath, bundleReturnContext, readBundleTrail, returnFromBundleTrail } from '../services/bundleNavigation.js';
 import {
   demoBook,
   demoCatalogEntry,
@@ -22,6 +22,10 @@ const textParam = (value: unknown) => (typeof value === 'string' ? value.trim().
 
 export function bundlesPrototypeEnabled(env = process.env) {
   return env.NODE_ENV === 'development' && env.PUBLIC_BUNDLES_PROTOTYPE === 'true';
+}
+
+export function bundlesCatalogEnabled(env = process.env) {
+  return env.PUBLIC_BUNDLES_CATALOG === 'true' || bundlesPrototypeEnabled(env);
 }
 
 function filtersFor(query: Request['query']): BundleFilters {
@@ -64,7 +68,7 @@ function catalogBack(value: unknown) {
   return url?.startsWith(`${catalogPath}?`) ? url : catalogPath;
 }
 
-type Snapshot = NonNullable<Awaited<ReturnType<BundleService['getBundleById']>>>;
+type Snapshot = NonNullable<Awaited<ReturnType<BundleService['getPublicBundle']>>>;
 type ContentRecord = Pick<slc_item_catalog, 'id' | 'persistentID' | 'title' | 'features'>;
 type ContentsLink = {
   title: string;
@@ -105,13 +109,17 @@ function publicContents(snapshot: Snapshot, content: Map<string, ContentRecord>)
         title,
         type: snapshot.bundle.type === 'book' ? 'chapter' : 'section',
         href,
-        childrenURL: `${href}/contents`,
+        childrenURL: snapshot.expandable.has(target.id) ? `${href}/contents` : null,
       },
     ];
   });
 }
 
-export function createBundleCatalogRouter(db: DataSource = AppDataSource, search = new BundleSearch(db)) {
+export function createBundleCatalogRouter(
+  db: DataSource = AppDataSource,
+  search = new BundleSearch(db),
+  showDemo = bundlesPrototypeEnabled(),
+) {
   const router = Router();
   const bundles = new BundleService(db);
 
@@ -137,8 +145,8 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource, search
     ];
   }
 
-  async function pageTrail(req: Request, href: string, title: string) {
-    const trail = await readBundleTrail(req.query.bundleTrail, db);
+  async function pageTrail(req: Request, href: string, title: string, demo = false) {
+    const trail = await readBundleTrail(req.query.bundleTrail, db, demo);
     return trail.at(-1)?.href === href ? trail : [{ href, title }];
   }
 
@@ -155,7 +163,7 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource, search
     const requestedSize = numericCatalogId(req.query.itemsPerPage);
     const pageSize = requestedSize && [10, 25, 50, 100].includes(requestedSize) ? requestedSize : 25;
     let page = Math.min(numericCatalogId(req.query.page) ?? 1, 101);
-    const demo = matchingDemo(filters);
+    const demo = showDemo ? matchingDemo(filters) : undefined;
     const [catalogCount, facets] = await Promise.all([db.getRepository(slc_bundle_catalog).count(), search.facetChoices()]);
     let result = await search.page(filters, sort, page, pageSize);
     const resultCount = result.totalHits + (demo ? 1 : 0);
@@ -167,9 +175,9 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource, search
     const choices = (field: string, extra: string[]) =>
       [...new Set([...Object.keys(facets[field] ?? {}), ...extra].filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const filterChoices = Object.fromEntries(Object.entries(bundleFacetFields).map(([param, field]) => [param,
-      choices(field, [filters[param as keyof typeof bundleFacetFields], ...(param === 'keyword' ? demoCatalogEntry.keywords : [])]),
+      choices(field, [filters[param as keyof typeof bundleFacetFields], ...(showDemo && param === 'keyword' ? demoCatalogEntry.keywords : [])]),
     ]));
-    filterChoices.platform = choices('platform_name', [filters.platform, demoCatalogEntry.platform_name]);
+    if (showDemo) filterChoices.platform = choices('platform_name', [filters.platform, demoCatalogEntry.platform_name]);
     const items = await search.rows(result.hits);
     const criteria = queryString({ ...filters, sort });
     return res.render('pages/bundlecatalog', {
@@ -183,7 +191,7 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource, search
       sort,
       demonstration: page === lastPage ? demo : undefined,
       filters,
-      typeChoices: choices('type', [demoCatalogEntry.type, filters.type.startsWith('type:') ? filters.type.slice(5) : '']),
+      typeChoices: choices('type', [showDemo ? demoCatalogEntry.type : '', filters.type.startsWith('type:') ? filters.type.slice(5) : '']),
       filterChoices,
       downloadURL: `${catalogPath}download${criteria}`,
       matchingURL: `${catalogPath}matches${criteria}`,
@@ -216,17 +224,21 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource, search
   async function item(req: Request, res: Response, fragment: boolean) {
     const id = numericCatalogId(req.params.id);
     if (id === null) return res.status(404).send('Bundle not found.');
-    const snapshot = await bundles.getBundleById(id);
+    const snapshot = await bundles.getPublicBundle(id);
     if (!snapshot) return res.status(404).send('Bundle not found.');
     const content = await resolveContent(
       snapshot.contains.flatMap(({ target }) => (target?.catalog === 'SLCItem' ? [target.persistentID] : [])),
     );
     const children = publicContents(snapshot, content);
-    if (fragment) return res.render('partials/bundle-contents', { children });
+    if (fragment) return res.render('partials/bundle-contents', { children, demo: false });
     const { bundle, appearsIn } = snapshot;
+    const bundleTrail = await pageTrail(req, itemPath(id), bundle.title);
+    const parentTrail = bundleTrail.slice(0, -1);
+    const bundleReturn = returnFromBundleTrail(parentTrail, req.query.bundleOrigin, req.query.bundleReturnView);
     return res.render('pages/bundle-item', {
       title: bundle.title,
-      bundleTrail: await pageTrail(req, itemPath(id), bundle.title),
+      bundleTrail,
+      bundleReturn,
       entry: bundle,
       children,
       parents: appearsIn.map(({ id: parentId, title, type }) => ({ href: itemPath(parentId), title, type })),
@@ -243,11 +255,13 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource, search
 
   get('/item/:id', (req, res) => item(req, res, false));
   get('/item/:id/contents', (req, res) => item(req, res, true));
+  if (!showDemo) return router;
+
   get('/demo', async (_req, res) => res.redirect(demoPath + demoBook));
   get('/demo/:slug/contents', async (req, res) => {
     const record = getDemoBundle(req.params.slug);
     if (!record) return res.status(404).send('Demonstration entry not found.');
-    return res.render('partials/bundle-contents', { children: await demoContents(record) });
+    return res.render('partials/bundle-contents', { children: await demoContents(record), demo: true });
   });
   get('/demo/:slug', async (req, res) => {
     const record = getDemoBundle(req.params.slug);
@@ -264,8 +278,9 @@ export function createBundleCatalogRouter(db: DataSource = AppDataSource, search
         { ...req.query, bundleView: req.query.bundleReturnView },
         record.supportedScopes,
         db,
+        true,
       ),
-      bundleTrail: await pageTrail(req, demoPath + req.params.slug, record.entry.title),
+      bundleTrail: await pageTrail(req, demoPath + req.params.slug, record.entry.title, true),
       resourceURL: null,
       licenseURL: null,
       catalogURL: catalogBack(req.query.returnTo),

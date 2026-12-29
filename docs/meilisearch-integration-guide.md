@@ -2,7 +2,7 @@
 
 MySQL stores the authoritative catalog records. Meilisearch holds a searchable copy. Use the numeric database ID to connect search hits, detail pages, and synchronization jobs.
 
-Content uses the `catalog` index. Bundles uses `bundles` through [BundleSearch.ts](../src/services/BundleSearch.ts). The public Bundles search is available with the development prototype flag. Follow [Meilisearch setup](meilisearch.md) for connection settings.
+Content uses the `catalog` index. Bundles uses `bundles` through [BundleSearch.ts](../src/services/BundleSearch.ts). Follow [Meilisearch setup](meilisearch.md) for connection settings and the [Bundle relationship guide](bundle-relationships.md) for public catalog availability.
 
 ## Register an index and configure its attributes
 

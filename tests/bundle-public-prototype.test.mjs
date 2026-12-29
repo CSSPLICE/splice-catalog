@@ -2,11 +2,18 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
 import puppeteer from 'puppeteer';
-import { bundlesPrototypeEnabled, createBundleCatalogRouter } from '../src/routes/bundleCatalog.ts';
+import { bundlesCatalogEnabled, bundlesPrototypeEnabled, createBundleCatalogRouter } from '../src/routes/bundleCatalog.ts';
+import viewRoutes from '../src/routes/view.ts';
+import { AppDataSource } from '../src/db/data-source.ts';
+import { CatalogController } from '../src/controllers/CatalogController.ts';
+import { ReviewController, reviewController } from '../src/controllers/ReviewController.ts';
+import { ValidationJob } from '../src/db/entities/ValidationJob.ts';
+import { slc_tools_catalog } from '../src/db/entities/SLCToolsCatalog.ts';
 import { BundleService } from '../src/services/BundleService.ts';
 import { BundleSearch } from '../src/services/BundleSearch.ts';
 import { bundleItemPath, contentBundleNavigation } from '../src/services/bundleNavigation.ts';
@@ -26,10 +33,14 @@ const artifacts = process.env.PUBLIC_BUNDLES_SCREENSHOTS;
 const browserAvailable = !!(chromeWS || (chrome && existsSync(chrome)));
 const fixtureActor = { subject: 'prototype-fixture', roles: ['admin'] };
 
-test('the public prototype requires the development opt-in', () => {
+test('public Bundles can run independently of the development-only demonstration', () => {
   assert.equal(bundlesPrototypeEnabled({ NODE_ENV: 'production', PUBLIC_BUNDLES_PROTOTYPE: 'true' }), false);
   assert.equal(bundlesPrototypeEnabled({ NODE_ENV: 'development' }), false);
   assert.equal(bundlesPrototypeEnabled({ NODE_ENV: 'development', PUBLIC_BUNDLES_PROTOTYPE: 'true' }), true);
+  const publicOnly = { NODE_ENV: 'production', PUBLIC_BUNDLES_CATALOG: 'true', PUBLIC_BUNDLES_PROTOTYPE: 'true' };
+  assert.equal(bundlesCatalogEnabled(publicOnly), true);
+  assert.equal(bundlesPrototypeEnabled(publicOnly), false);
+  assert.equal(bundlesCatalogEnabled({ NODE_ENV: 'production', PUBLIC_BUNDLES_PROTOTYPE: 'true' }), false);
 });
 
 async function withBrowser(origin, run) {
@@ -37,12 +48,13 @@ async function withBrowser(origin, run) {
     ? await puppeteer.connect({ browserWSEndpoint: chromeWS })
     : await puppeteer.launch({ executablePath: chrome, headless: true });
   try {
-    const page = await browser.newPage();
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
-    await page.setViewport({ width: 1440, height: 1050 });
-    await page.setRequestInterception(true);
-    page.on('request', async (request) => {
+    async function newPage() {
+      const page = await browser.newPage();
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.setViewport({ width: 1440, height: 1050 });
+      await page.setRequestInterception(true);
+      page.on('request', async (request) => {
       if (new URL(request.url()).origin === origin) {
         if (!chromeWS || origin === browserOrigin) return request.continue();
         const response = await fetch(request.url(), { headers: request.headers(), redirect: 'manual' });
@@ -69,7 +81,10 @@ async function withBrowser(origin, run) {
         headers: { 'access-control-allow-origin': '*' },
         body: await readFile(file),
       });
-    });
+      });
+      return page;
+    }
+    const page = await newPage();
     if (artifacts) await mkdir(artifacts, { recursive: true });
     const open = async (path) => {
       const response = await page.goto(origin + path, { waitUntil: 'networkidle0' });
@@ -85,7 +100,7 @@ async function withBrowser(origin, run) {
     const shot = async (name, fullPage = true) => {
       if (artifacts) await page.screenshot({ path: join(artifacts, name + '.png'), fullPage });
     };
-    await run({ page, open, text, shot });
+    await run({ page, open, text, shot, newPage });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -104,19 +119,35 @@ test('Public Bundle prototype with disposable MySQL and Meilisearch', { skip: !b
   app.set('views', resolve('src/views'));
   app.set('view engine', 'ejs');
   app.locals.bundlesPrototypeEnabled = true;
+  app.locals.bundlesCatalogEnabled = true;
   app.use(express.static(resolve('src/public')));
   app.use((req, res, next) => {
     const admin = req.get('x-prototype-fixture-role') === 'admin';
+    req.oidc = { isAuthenticated: () => admin, user: admin ? { sub: fixtureActor.subject, 'https://roles': fixtureActor.roles } : null };
     res.locals.isAdmin = admin;
     res.locals.user = admin ? { nickname: 'Fixture administrator' } : null;
     next();
   });
-  app.use('/bundlecatalog', createBundleCatalogRouter(db, search));
+  app.use('/bundlecatalog', createBundleCatalogRouter(db, search, true));
+  app.use('/without-demo', createBundleCatalogRouter(db, search, false));
+  const catalogController = new CatalogController();
+  t.mock.method(AppDataSource, 'getRepository', db.getRepository.bind(db));
+  t.mock.method(AppDataSource, 'transaction', db.transaction.bind(db));
+  t.mock.method(reviewController, 'startJob', new ReviewController(db, true).startJob);
+  app.get('/catalog/item/:id', (req, res) => catalogController.getCatalogItemByID(req, res));
+  app.use(viewRoutes);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((done) => server.close(done)));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const request = (path = catalog, options) => fetch(origin + path, options);
+
+  await t.test('a public catalog with the demo disabled serves neither demo pages nor demo filter choices', async () => {
+    const html = await (await request('/without-demo/')).text();
+    assert.doesNotMatch(html, /data-catalog-demonstration|Data Structures in Practice|Prototype/);
+    assert.equal((await request('/without-demo/demo')).status, 404);
+    assert.equal((await request('/without-demo/demo/data-structures-in-practice/contents')).status, 404);
+  });
 
   await t.test('zero records render a public empty state and an empty export', async () => {
     const html = await (await request()).text();
@@ -270,6 +301,163 @@ test('Public Bundle prototype with disposable MySQL and Meilisearch', { skip: !b
       });
     },
   );
+
+  await t.test('authorized provider JSON populates the real public hierarchy and reverse links', async (sub) => {
+    await db.getRepository(slc_tools_catalog).insert({ catalog_type: 'SLCToolsCatalog', platform_name: 'Workshop',
+      url: 'https://example.invalid/workshop' });
+    const resource = await seedBundleTestContent(db, { ...contentMetadata, id: 2,
+      persistentID: 'urn:phase7:exercise', title: 'Workshop tree exercise' });
+    const persistentID = (name) => `urn:phase7:${name}`;
+    const entry = (name, title, type, contains) => ({
+      catalog_type: 'SLCBundle', persistentID: persistentID(name), title, type, contains,
+      platform_name: 'Workshop', url: `https://example.invalid/workshop/${name}`,
+      description: 'A workshop learning resource with examples and exercises. '.repeat(8),
+      natural_language: ['en'],
+    });
+    const records = [
+      entry('book', 'Workshop algorithms handbook with a long unbroken reference IdentifierWithNoWordBreaksForMobileLayout',
+        'book', ['z-chapter', 'missing', 'a-chapter', 'empty-chapter', 'shared-section'].map(persistentID)),
+      entry('a-chapter', 'Alpha chapter', 'chapter', [persistentID('shared-section')]),
+      entry('z-chapter', 'Zeta chapter', 'chapter', ['second-section', 'shared-section'].map(persistentID)),
+      entry('shared-section', 'Shared traversal section', 'section', [resource.persistentID, persistentID('missing')]),
+      entry('second-section', 'Second traversal section', 'section', [resource.persistentID]),
+      entry('empty-chapter', 'Standalone chapter', 'chapter', [persistentID('missing')]),
+    ];
+    const previousOrigin = process.env.baseURL;
+    process.env.baseURL = origin;
+    sub.after(() => {
+      if (previousOrigin === undefined) delete process.env.baseURL;
+      else process.env.baseURL = previousOrigin;
+    });
+    async function upload(batch) {
+      const data = new FormData();
+      data.append('file', new Blob([JSON.stringify(batch)], { type: 'application/json' }), 'workshop.json');
+      const result = await request('/upload', { method: 'POST', body: data, redirect: 'manual',
+        headers: { origin, 'x-prototype-fixture-role': 'admin' } });
+      assert.equal(result.status, 303);
+      const id = result.headers.get('location').split('/').at(-1);
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const job = await db.getRepository(ValidationJob).findOneBy({ id });
+        if (job && job.status !== 'processing') {
+          assert.equal(job.status, 'complete');
+          assert.equal(job.rejected, 0);
+          return job;
+        }
+        await delay(50);
+      }
+      assert.fail('Provider upload did not finish');
+    }
+    assert.equal((await upload(records)).saved, records.length);
+    const pathFor = async (name) => bundleItemPath((await bundles.getBundle(persistentID(name))).bundle.id);
+    const root = await pathFor('book');
+    const zeta = await pathFor('z-chapter');
+    const alpha = await pathFor('a-chapter');
+    const shared = await pathFor('shared-section');
+    const empty = await pathFor('empty-chapter');
+    const exercise = `/catalog/item/${resource.id}`;
+    const body = async (path) => (await request(path)).text();
+    const rootHTML = await body(root);
+    assert.ok(rootHTML.indexOf('Zeta chapter') < rootHTML.indexOf('Alpha chapter'));
+    assert.doesNotMatch(rootHTML, /urn:phase7:missing|Shared traversal section/);
+    assert.doesNotMatch(rootHTML, new RegExp(`data-bundle-contents="${empty}/contents"`));
+    assert.doesNotMatch(await body(empty), /id="bundleContentsHeading"/);
+    const sharedHTML = await body(shared);
+    assert.match(sharedHTML, /Zeta chapter/);
+    assert.match(sharedHTML, /Alpha chapter/);
+
+    const direct = await body(exercise);
+    assert.match(direct, /Shared traversal section[\s\S]*Second traversal section/);
+    assert.match(direct, /← Content Catalog/);
+    assert.doesNotMatch(direct, /data-back-to-bundle|\(Prototype\)/);
+    const forged = new URLSearchParams({ bundleOrigin: 'https://example.invalid', bundleTrail: shared });
+    assert.doesNotMatch(await body(`${exercise}?${forged}`), /data-back-to-bundle/);
+    const wrongTrail = new URLSearchParams([['bundleTrail', root], ['bundleTrail', shared], ['bundleOrigin', root]]);
+    assert.doesNotMatch(await body(`${shared}?${wrongTrail}`), /data-back-to-bundle/);
+
+    if (browserAvailable) {
+      await withBrowser(origin, async ({ page, open, text, shot, newPage }) => {
+        await page.setViewport({ width: 1440, height: 720 });
+        await open(root);
+        const zetaToggle = `[data-bundle-contents="${zeta}/contents"]`;
+        await page.focus(zetaToggle);
+        await page.keyboard.press('Enter');
+        await text('.bundle-contents-children', 'Second traversal section');
+        assert.ok(await page.$eval(zetaToggle, (toggle) => Boolean(document.getElementById(toggle.getAttribute('aria-controls')))));
+        await page.click('#bundleExpandAll');
+        await text('#bundleTreeStatus', 'Finished expanding contents.');
+        assert.equal(await page.$$eval('a.bundle-contents-title[href^="/catalog/item/"]', (links) => links.length), 3);
+        await shot('phase7-database-hierarchy');
+        const scroll = await page.$eval('.bundle-contents-list', async (tree) => {
+          window.scrollTo({ top: tree.getBoundingClientRect().top + window.scrollY - 100, behavior: 'instant' });
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          return window.scrollY;
+        });
+        assert.ok(scroll > 0);
+        await page.waitForFunction((expected) => {
+          const stored = JSON.parse(localStorage.getItem('splice:bundle-view:' + history.state?.bundleView));
+          return stored?.expanded.length === 5 && Math.abs(stored.scrollY - expected) < 6;
+        }, {}, scroll);
+        const restore = (tab, expectedScroll = scroll) => tab.waitForFunction((expected) =>
+          document.querySelectorAll('[data-bundle-contents][aria-expanded="true"]').length === 5 &&
+          Math.abs(window.scrollY - expected) < 6, {}, expectedScroll);
+        const exerciseLink = `a.bundle-contents-title[href^="${exercise}?"]`;
+        const popupLink = await page.$eval(`a[data-bundle-new-tab][href^="${exercise}?"]`, (link) => {
+          if (link.target !== '_blank') throw new Error('Expected a new-tab link');
+          return link.href;
+        });
+        const popup = await newPage();
+        try {
+          await popup.setViewport(page.viewport());
+          await popup.goto(popupLink, { waitUntil: 'networkidle0' });
+          await popup.waitForSelector('[data-back-to-bundle]');
+          await Promise.all([popup.waitForNavigation(), popup.click('[data-back-to-bundle]')]);
+          await restore(popup);
+        } finally {
+          await popup.close();
+        }
+        await Promise.all([page.waitForNavigation(), page.click(exerciseLink)]);
+        await text('[aria-labelledby="contentBundleParentsHeading"]', 'Shared traversal section');
+        await shot('phase7-reverse-slc');
+        await page.goBack({ waitUntil: 'domcontentloaded' });
+        await restore(page);
+        await page.goForward({ waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('[data-back-to-bundle]');
+        await Promise.all([page.waitForNavigation(), page.click('[data-back-to-bundle]')]);
+        await restore(page);
+        const alphaLink = `a.bundle-contents-title[href^="${alpha}?"]`;
+        const alphaScroll = await page.$eval(alphaLink, async (link) => {
+          link.scrollIntoView({ block: 'center', behavior: 'instant' });
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          return window.scrollY;
+        });
+        await Promise.all([page.waitForNavigation(), page.click(alphaLink)]);
+        await text('h1', 'Alpha chapter');
+        await Promise.all([page.waitForNavigation(), page.click('[data-back-to-bundle]')]);
+        await restore(page, alphaScroll);
+        await page.click('#bundleCollapseAll');
+        assert.equal(await page.$$('[data-bundle-contents][aria-expanded="true"]').then((nodes) => nodes.length), 0);
+
+        await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+        await open(root);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await shot('phase7-hierarchy-mobile');
+        await bundles.deleteBundle(fixtureActor, persistentID('z-chapter'));
+        await page.click(zetaToggle);
+        await text('#bundleTreeStatus', 'Contents could not load');
+      });
+    } else {
+      await bundles.deleteBundle(fixtureActor, persistentID('z-chapter'));
+    }
+    assert.equal((await request(zeta)).status, 404);
+    assert.doesNotMatch(await body(root), /Zeta chapter/);
+    assert.doesNotMatch(await body(shared), /Zeta chapter/);
+    const section = records.find(({ persistentID: id }) => id === persistentID('shared-section'));
+    assert.equal((await upload([{ ...section, contains: [] }])).updated, 1);
+    assert.doesNotMatch(await body(shared), /id="bundleContentsHeading"/);
+    assert.doesNotMatch(await body(exercise), /Shared traversal section/);
+    assert.match(await body(exercise), /Second traversal section/);
+  });
+
   await t.test('search outages preserve detail navigation and reject matching exports', async () => {
     await service.deleteIndex(uid, true);
     assert.equal((await request(catalog + '?query=fixture')).status, 503);
@@ -352,14 +540,31 @@ test(
         await open(catalog);
         await Promise.all([page.waitForNavigation(), page.click('tbody tr:nth-child(2) .bundle-title-link')]);
         await text('h1', provider[1].title);
-        await text('main', 'No contents have been declared');
-        await text('main', 'No immediate parent Bundles');
+          assert.equal(await page.$('#bundleContentsHeading'), null);
+          assert.equal(await page.$('#bundleParentsHeading'), null);
         assert.equal(await page.$eval('.bundle-detail-heading a', (link) => link.href), provider[1].url);
         assert.doesNotMatch(
           await page.$eval('main', (main) => main.textContent),
           /Validation findings|Synthetic demonstration/,
         );
         await shot('03-opendsa-detail');
+          await page.reload({ waitUntil: 'networkidle0' });
+          await text('h1', provider[1].title);
+          await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          await shot('phase7-standalone-mobile');
+          await page.setViewport({ width: 1440, height: 1050 });
+          await open(catalog);
+          const paths = await page.$$eval('tr[data-catalog-record-id] .bundle-title-link', (links) =>
+            links.map((link) => new URL(link.href).pathname));
+          assert.equal(paths.length, provider.length);
+          await Promise.all(paths.map(async (path, index) => {
+            const response = await fetch(dockerOrigin + path);
+            assert.equal(response.status, 200);
+            const html = await response.text();
+            assert.ok(html.includes(`href="${provider[index].url.replaceAll('&', '&amp;')}"`));
+            assert.doesNotMatch(html, /id="bundleContentsHeading"|id="bundleParentsHeading"/);
+          }));
       });
 
       await t.test(
@@ -692,7 +897,7 @@ test(
             assert.equal(response.status, 200);
             const html = await response.text();
             assert.match(html, /href="\/catalog">← Content Catalog/);
-            assert.match(html, /Appears in/);
+            assert.doesNotMatch(html, /contentBundleParentsHeading|\(Prototype\)/);
             assert.doesNotMatch(html, /data-back-to-bundle/);
           }
           await open('/catalog/item/973');

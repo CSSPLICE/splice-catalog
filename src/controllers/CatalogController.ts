@@ -643,8 +643,8 @@ export class CatalogController {
 
       return res.render('pages/item', {
         ...catalogRenderHelpers,
-        bundleNavigation: req.app?.locals.bundlesPrototypeEnabled
-          ? await contentBundleNavigation(item.persistentID, req.query ?? {})
+        bundleNavigation: req.app?.locals.bundlesCatalogEnabled
+          ? await contentBundleNavigation(item.persistentID, req.query ?? {}, AppDataSource, req.app.locals.bundlesPrototypeEnabled === true)
           : null,
         returnTo: catalogReturnPath(req.originalUrl || `/catalog/item/${idNumber}`),
         catalogBackURL: catalogCollectionReturnPath(req.query?.returnTo),

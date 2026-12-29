@@ -23,11 +23,11 @@ function bundlePath(value: unknown) {
 }
 
 // Every hop must be an immediate declared relationship in one graph. The client supplies paths, never link labels.
-export async function readBundleTrail(value: unknown, db: DataSource = AppDataSource): Promise<BundleLink[]> {
+export async function readBundleTrail(value: unknown, db: DataSource = AppDataSource, demo = false): Promise<BundleLink[]> {
   const paths = Array.isArray(value) ? value : [value];
   if (!paths.length || paths.length > 3) return [];
   const parsed = paths.map(bundlePath);
-  if (parsed.some((path) => !path) || new Set(paths).size !== paths.length) return [];
+  if (parsed.some((path) => !path || Boolean(path.slug) !== demo) || new Set(paths).size !== paths.length) return [];
 
   const service = new BundleService(db);
   const entries = await Promise.all(
@@ -59,15 +59,17 @@ export async function contentBundleNavigation(
   persistentID: string,
   query: Record<string, unknown>,
   db = AppDataSource,
+  allowDemo = false,
 ) {
   const declared = isBundlePersistentID(persistentID)
     ? await new BundleService(db).getAppearsIn('SLCItem', persistentID)
     : [];
+  const demo = allowDemo && query.bundleDemo === '1';
   const parents = [
     ...declared.map(({ id, title }) => ({ title, href: bundleItemPath(id), synthetic: false })),
-    ...demoContentParents(persistentID).map(({ title, href }) => ({ title, href, synthetic: true })),
+    ...(demo ? demoContentParents(persistentID).map(({ title, href }) => ({ title, href, synthetic: true })) : []),
   ];
-  return { parents, context: await bundleReturnContext(query, parents, db) };
+  return { parents, context: await bundleReturnContext(query, parents, db, demo) };
 }
 
 // The final structural hop must be a scope that actually links to this destination.
@@ -75,15 +77,21 @@ export async function bundleReturnContext(
   query: Record<string, unknown>,
   sources: readonly BundleLink[],
   db: DataSource,
+  demo = false,
 ) {
   if (!sources.length || !query.bundleOrigin) return null;
-  const trail = await readBundleTrail(query.bundleTrail, db);
+  const trail = await readBundleTrail(query.bundleTrail, db, demo);
   const scope = trail.at(-1);
-  const origin = trail.findIndex(({ href }) => href === query.bundleOrigin);
-  if (origin < 0 || !scope || !sources.some(({ href }) => href === scope.href)) return null;
+  if (!scope || !sources.some(({ href }) => href === scope.href)) return null;
+  return returnFromBundleTrail(trail, query.bundleOrigin, query.bundleView);
+}
+
+export function returnFromBundleTrail(trail: BundleLink[], originPath: unknown, viewKey: unknown) {
+  const origin = trail.findIndex(({ href }) => href === originPath);
+  if (origin < 0) return null;
 
   const restoreKey =
-    typeof query.bundleView === 'string' && /^[a-f0-9-]{36}$/.test(query.bundleView) ? query.bundleView : undefined;
+    typeof viewKey === 'string' && /^[a-f0-9-]{36}$/.test(viewKey) ? viewKey : undefined;
   return {
     trail,
     title: trail[origin].title,

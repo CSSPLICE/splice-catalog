@@ -19,7 +19,7 @@
           <button type="button" id="downloadResultsBtn" class="btn btn-primary" disabled>
             Download results (<%= (results || []).length %>)
           </button>
-          <% if (typeof bundlesPrototypeEnabled !== 'undefined' && bundlesPrototypeEnabled) { %>
+          <% if (typeof bundlesCatalogEnabled !== 'undefined' && bundlesCatalogEnabled) { %>
             <a class="btn btn-outline-secondary" href="/bundlecatalog/<%= query ? '?' + new URLSearchParams({ query }).toString() : '' %>">Search Bundles</a>
           <% } %>
           <% if (user && isAdmin) { %>

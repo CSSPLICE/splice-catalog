@@ -118,16 +118,27 @@ export class BundleService {
     return this.readBundle({ id });
   }
 
-  private readBundle(where: { id: number } | { persistentID: string }) {
+  async getPublicBundle(id: number) {
     return this.db.transaction('REPEATABLE READ', async (manager) => {
-      const bundle = await manager.getRepository(slc_bundle_catalog).findOneBy(where);
-      if (!bundle) return null;
-      return {
-        bundle,
-        ...(await this.relationships.view(manager, bundle)),
-        appearsIn: await this.relationships.appearsIn(manager, 'SLCBundle', bundle.persistentID),
-      };
+      const snapshot = await this.readSnapshot(manager, { id });
+      if (!snapshot) return null;
+      const childIds = snapshot.contains.flatMap(({ target }) => target?.catalog === 'SLCBundle' ? [target.id] : []);
+      return { ...snapshot, expandable: await this.relationships.expandableParents(manager, childIds) };
     });
+  }
+
+  private readBundle(where: { id: number } | { persistentID: string }) {
+    return this.db.transaction('REPEATABLE READ', (manager) => this.readSnapshot(manager, where));
+  }
+
+  private async readSnapshot(manager: EntityManager, where: { id: number } | { persistentID: string }) {
+    const bundle = await manager.getRepository(slc_bundle_catalog).findOneBy(where);
+    if (!bundle) return null;
+    return {
+      bundle,
+      ...(await this.relationships.view(manager, bundle)),
+      appearsIn: await this.relationships.appearsIn(manager, 'SLCBundle', bundle.persistentID),
+    };
   }
 
   async membershipCounts(ids: number[]) {

@@ -17,10 +17,11 @@
       </ol>
     </nav>
 
-    <% if (companionReturn) { %>
+    <% const returnContext = demo ? companionReturn : bundleReturn; %>
+    <% if (returnContext) { %>
       <div class="bundle-content-origin">
-        <a class="btn btn-sm btn-outline-primary" href="<%= companionReturn.href %>" data-companion-return>← Back to Bundle</a>
-        <span>Opened from <strong><%= companionReturn.trail.at(-1).title %></strong></span>
+        <a class="btn btn-sm btn-outline-primary" href="<%= returnContext.href %>" <% if (demo) { %>data-companion-return<% } else { %>data-back-to-bundle<% } %>>← Back to Bundle</a>
+        <span>Opened from <strong><%= returnContext.trail.at(-1).title %></strong></span>
       </div>
     <% } %>
 
@@ -28,7 +29,7 @@
     <header class="bundle-detail-heading">
       <%- include('../partials/bundle-icon', { icon: headerIcon, large: true }) %>
       <div class="bundle-heading-main">
-        <p class="bundle-heading-type"><span><%= entry.type || 'Bundle' %></span><% if (entry.format) { %> <span aria-hidden="true">·</span> <%= entry.format %><% } %><% if (demo) { %> <span aria-hidden="true">·</span> Synthetic demonstration<% } %></p>
+        <p class="bundle-heading-type"><span><%= entry.type?.trim() || 'Bundle' %></span><% if (entry.format) { %> <span aria-hidden="true">·</span> <%= entry.format %><% } %><% if (demo) { %> <span aria-hidden="true">·</span> Synthetic demonstration<% } %></p>
         <h1><%= entry.title %></h1>
         <% if (entry.description?.trim()) { %><p class="bundle-intro"><%= entry.description %></p><% } %>
         <p class="bundle-heading-meta">
@@ -41,7 +42,9 @@
       <% } else if (demo && entry.reading?.length) { %><a class="btn btn-outline-primary" href="#bundleReadingHeading">Open reading</a><% } %>
     </header>
 
+    <% const hasTreeColumn = demo || children.length; %>
     <div class="row g-4 mt-2">
+      <% if (hasTreeColumn) { %>
       <div class="col-lg-8">
         <% const proseOnly = demo && entry.type === 'section' && entry.reading?.length && !hasDeclaredContent; %>
         <% if (entry.reading?.length) { %>
@@ -50,7 +53,7 @@
             <% entry.reading.forEach(paragraph => { %><p><%= paragraph %></p><% }); %>
           </section>
         <% } %>
-        <% if (!proseOnly) { %>
+        <% if (!proseOnly && (demo || children.length)) { %>
           <section class="bundle-contents-panel" aria-labelledby="bundleContentsHeading">
             <div class="bundle-contents-heading">
               <h2 id="bundleContentsHeading" class="h4 mb-0">Contents</h2>
@@ -61,7 +64,7 @@
               </div>
             </div>
             <% if (children.length || related.length) { %>
-              <div data-bundle-tree data-bundle-trail="<%= JSON.stringify(bundleTrail) %>">
+              <div data-bundle-tree data-bundle-demo="<%= demo %>" data-bundle-trail="<%= JSON.stringify(bundleTrail) %>">
                 <%- include('../partials/bundle-related-materials', { materials: related, scopeTitle: title }) %>
                 <% if (children.length) { %><%- include('../partials/bundle-contents', { children }) %><% } %>
               </div>
@@ -70,12 +73,13 @@
             <% } %>
           </section>
         <% } else if (related.length) { %>
-          <div data-bundle-tree data-bundle-trail="<%= JSON.stringify(bundleTrail) %>">
+          <div data-bundle-tree data-bundle-demo="<%= demo %>" data-bundle-trail="<%= JSON.stringify(bundleTrail) %>">
             <%- include('../partials/bundle-related-materials', { materials: related, scopeTitle: title }) %>
           </div>
         <% } %>
       </div>
-      <aside class="col-lg-4 d-flex flex-column gap-4 bundle-detail-sidebar">
+      <% } %>
+      <div class="<%= hasTreeColumn ? 'col-lg-4' : 'col-lg-8' %> d-flex flex-column gap-4 bundle-detail-sidebar">
         <% if (supportedScopes.length) { %>
           <section class="card bundle-detail-card p-3 p-md-4" aria-labelledby="bundleSupportsHeading">
             <h2 id="bundleSupportsHeading" class="h5">Supports in the textbook</h2>
@@ -90,9 +94,11 @@
         <section class="card bundle-detail-card p-3 p-md-4" aria-labelledby="bundleDetailsHeading">
           <h2 id="bundleDetailsHeading" class="h5">Bundle details</h2>
           <% const details = [
-            ['Type', entry.type?.trim() ? null : 'Not provided'], ['Institution', entry.institution], ['License', entry.license, licenseURL],
+            ['Institution', entry.institution], ['License', entry.license, licenseURL],
             ['Keywords', entry.keywords], ['Features', entry.features], ['Natural language', entry.natural_language],
-            ['Programming language', entry.programming_language], ['Original resource URL', entry.url, resourceURL],
+            ['Programming language', entry.programming_language],
+            ['Persistent ID', !demo && entry.persistentID !== entry.url ? entry.persistentID : null],
+            ['Original resource URL', entry.url, resourceURL],
           ]; %>
           <dl class="bundle-metadata mb-0">
             <% details.forEach(([label, value, href]) => { if (!value || (Array.isArray(value) && !value.length)) return; %>
@@ -105,6 +111,7 @@
           </dl>
         </section>
 
+        <% if (parents.length || demo) { %>
         <section class="card bundle-detail-card p-3 p-md-4" aria-labelledby="bundleParentsHeading">
           <h2 id="bundleParentsHeading" class="h5">Appears in</h2>
           <% if (parents.length) { %>
@@ -113,7 +120,8 @@
             </ul>
           <% } else { %><p class="text-muted mb-0">No immediate parent Bundles.</p><% } %>
         </section>
-      </aside>
+        <% } %>
+      </div>
     </div>
   </main>
   <script src="/js/bundle-contents.js" defer></script>

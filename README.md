@@ -47,7 +47,7 @@ If you end up needing to clear the database and start over, you can run `docker 
 
 If you are developing the catalog, you should be checking out the staging branch `git checkout staging`
 
-Browse the [project documentation](docs) and the [Meilisearch developer integration guide](docs/meilisearch-integration-guide.md).
+Browse the [project documentation](docs), [Meilisearch developer integration guide](docs/meilisearch-integration-guide.md), and [public Bundle relationship guide](docs/bundle-relationships.md).
 
 ## Production
 

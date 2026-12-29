@@ -170,6 +170,22 @@ export class BundleRelationshipService {
     };
   }
 
+  async expandableParents(manager: EntityManager, ids: number[]) {
+    if (!ids.length) return new Set<number>();
+    const rows = await manager.getRepository(bundle_contents).find({
+      where: { parent_bundle_id: In(ids) },
+      relations: { parent: true },
+    });
+    const candidates = await this.candidates(manager, rows.map((row) => row.target_persistent_id));
+    const expandable = new Set<number>();
+    for (const row of rows) {
+      if (!expandable.has(row.parent_bundle_id) && projectMembership(row, row.parent, candidates).target) {
+        expandable.add(row.parent_bundle_id);
+      }
+    }
+    return expandable;
+  }
+
   async inspectTarget(manager: EntityManager, parent: Parent, persistentID: string) {
     const candidates = await this.candidates(manager, [persistentID]);
     const resolution = resolve(parent, persistentID, candidates);

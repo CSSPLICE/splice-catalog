@@ -60,6 +60,12 @@
   margin: 0 0 0.5rem;
 }
 
+.bundle-detail .breadcrumb-item,
+.bundle-heading-main,
+.bundle-content-parents li {
+  overflow-wrap: anywhere;
+}
+
 .bundle-heading-type {
   color: #425876;
   font-size: 0.875rem;

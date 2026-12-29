@@ -3,6 +3,7 @@
   if (!tree) return;
 
   const trail = JSON.parse(tree.dataset.bundleTrail).map(({ href }) => href);
+  const demo = tree.dataset.bundleDemo === 'true';
   const origin = trail.at(-1);
   const locationURL = new URL(location.href);
   const incomingView = locationURL.searchParams.get('bundleView') || history.state?.bundleView;
@@ -94,7 +95,8 @@
       const resource = node.classList.contains('bundle-contents-resource');
       if (resource) {
         addReturnContext(address, parentTrail);
-        node.querySelector('[data-bundle-new-tab]').href = address.pathname + address.search;
+      } else if (!demo) {
+        addReturnContext(address, nextTrail, 'bundleReturnView');
       } else {
         address.searchParams.delete('bundleTrail');
         for (const ancestor of nextTrail) address.searchParams.append('bundleTrail', ancestor);
@@ -104,6 +106,8 @@
         );
       }
       link.href = address.pathname + address.search;
+      const newTab = node.querySelector(':scope > .bundle-contents-entry > [data-bundle-new-tab]');
+      if (newTab) newTab.href = link.getAttribute('href');
 
       const toggle = node.querySelector(':scope > .bundle-contents-entry > button[data-bundle-contents]');
       if (!toggle) return;
@@ -142,9 +146,11 @@
         if (!response.ok) throw new Error('Contents unavailable');
         children.innerHTML = await response.text();
         register(children, branch.trail, branch.key);
+        return true;
       } catch {
         children.textContent = 'Contents could not load. Collapse and reopen to try again.';
         branch.loading = null;
+        return false;
       } finally {
         children.removeAttribute('aria-busy');
       }
@@ -153,17 +159,19 @@
   }
 
   async function expandBranches(scope, include, currentOperation) {
+    let complete = true;
     const toggles = [
       ...scope.querySelectorAll(':scope > .bundle-contents-list > li > .bundle-contents-entry > button'),
     ];
     // Load one branch at a time so a large textbook does not issue an unbounded burst of requests.
     for (const toggle of toggles) {
-      if (currentOperation !== operation) return;
+      if (currentOperation !== operation) return false;
       const branch = branches.get(toggle);
       if (!include(branch.key)) continue;
-      await open(toggle);
-      await expandBranches(branch.children, include, currentOperation);
+      const loaded = await open(toggle);
+      if (!loaded || !(await expandBranches(branch.children, include, currentOperation))) complete = false;
     }
+    return complete;
   }
 
   register(tree, trail, '');
@@ -176,7 +184,10 @@
     const toggle = event.target.closest('button[data-bundle-contents]');
     if (!toggle) return;
     if (toggle.getAttribute('aria-expanded') === 'true') close(toggle);
-    else await open(toggle);
+    else {
+      const loaded = await open(toggle);
+      status.textContent = loaded ? '' : 'Contents could not load. Collapse and reopen to try again.';
+    }
     save();
   });
   for (const eventName of ['click', 'auxclick', 'contextmenu']) {
@@ -189,10 +200,10 @@
     const currentOperation = ++operation;
     expandAll.disabled = true;
     status.textContent = 'Expanding contents…';
-    await expandBranches(tree, () => true, currentOperation);
+    const complete = await expandBranches(tree, () => true, currentOperation);
     if (currentOperation !== operation) return;
     expandAll.disabled = false;
-    status.textContent = 'Finished expanding contents.';
+    status.textContent = complete ? 'Finished expanding contents.' : 'Some contents could not load. Reopen those branches to try again.';
     save();
   });
   collapseAll?.addEventListener('click', () => {

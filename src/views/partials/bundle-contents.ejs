@@ -17,7 +17,7 @@
             <a class="bundle-contents-title" href="<%= child.href %>" data-bundle-link><%= child.title %></a>
             <span class="bundle-contents-kind"><%= child.featureLabel || child.type %></span>
           </div>
-          <% if (resource) { %>
+          <% if (resource || !demo) { %>
             <a class="bundle-new-tab" href="<%= child.href %>" target="_blank" rel="noopener noreferrer" data-bundle-new-tab aria-label="Open <%= child.title %> in a new tab" title="Open in new tab"><span aria-hidden="true">↗</span><span class="d-none d-md-inline">New tab</span></a>
           <% } %>
         </div>

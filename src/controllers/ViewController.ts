@@ -39,7 +39,7 @@ export class ViewController {
   }
 
   async homeView(req: Request, res: Response) {
-    const showBundles = req.app.locals.bundlesPrototypeEnabled === true;
+    const showBundles = req.app.locals.bundlesCatalogEnabled === true;
     try {
       const [catalogCount, slcItemCount, datasetCount] = await Promise.all([
         showBundles

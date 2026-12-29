@@ -6,7 +6,7 @@ import express, { Express } from 'express';
 import catalogRoutes from './routes/catalog.js';
 import toolsCatalogRoutes from './routes/toolsCatalog.js';
 import datasetCatalogRoutes from './routes/datasetCatalog.js';
-import { bundlesPrototypeEnabled, createBundleCatalogRouter } from './routes/bundleCatalog.js';
+import { bundlesCatalogEnabled, bundlesPrototypeEnabled, createBundleCatalogRouter } from './routes/bundleCatalog.js';
 import aboutRoutes from './routes/about.js';
 import searchRoutes from './routes/search.js';
 import viewRoutes from './routes/view.js';
@@ -40,6 +40,7 @@ dotenv.config();
 
 const app: Express = express();
 app.locals.bundlesPrototypeEnabled = bundlesPrototypeEnabled();
+app.locals.bundlesCatalogEnabled = bundlesCatalogEnabled();
 
 // Trust only explicitly configured proxy addresses/subnets, never arbitrary XFF.
 if (process.env.LIVE_USAGE_TRUSTED_PROXIES) {
@@ -91,7 +92,7 @@ app.use('/about', aboutRoutes);
 app.use('/catalog', catalogRoutes);
 app.use('/toolcatalog', toolsCatalogRoutes);
 app.use('/datasetcatalog', datasetCatalogRoutes);
-if (app.locals.bundlesPrototypeEnabled) app.use('/bundlecatalog', createBundleCatalogRouter());
+if (app.locals.bundlesCatalogEnabled) app.use('/bundlecatalog', createBundleCatalogRouter());
 app.use('/search', searchRoutes);
 app.use('/', reviewRoutes);
 app.use('/ontology', ontologyRoutes);
