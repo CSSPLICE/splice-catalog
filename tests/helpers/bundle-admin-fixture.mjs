@@ -15,6 +15,9 @@ import { ValidationJob } from '../../src/db/entities/ValidationJob.ts';
 import { ValidationJobConstraint } from '../../src/db/entities/ValidationJobConstraint.ts';
 import { ValidationResults } from '../../src/db/entities/ValidationResults.ts';
 import { AppDataSource } from '../../src/db/data-source.ts';
+import { bundlesMeili, bundlesMeiliEnabled } from './bundles-meili.mjs';
+import { BundleSearch } from '../../src/services/BundleSearch.ts';
+import { createBundleCatalogRouter } from '../../src/routes/bundleCatalog.ts';
 import { BundleService } from '../../src/services/BundleService.ts';
 import { ReviewController } from '../../src/controllers/ReviewController.ts';
 import { checkRole } from '../../src/middleware/middleware.ts';
@@ -157,6 +160,9 @@ export async function openBundleAdminFixture({ port = 0, test, writes = true } =
     const db = await openSchema(context);
     await db.runMigrations();
     const ids = await seed(db);
+    const meili = bundlesMeiliEnabled ? await bundlesMeili(context) : null;
+    const search = meili ? new BundleSearch(db, meili.uid, meili.service) : undefined;
+    if (search) await search.rebuild();
     directory = await mkdtemp(join(tmpdir(), 'splice-bundle-admin-'));
     process.env.ADMIN_JS_TMP_DIR = directory;
     process.env.NODE_ENV = 'production';
@@ -186,7 +192,7 @@ export async function openBundleAdminFixture({ port = 0, test, writes = true } =
       const roles = role === 'admin' ? ['admin'] : role ? ['contributor'] : [];
       const user = role ? { sub: `fixture-${role}`, 'https://roles': roles } : null;
       req.oidc = { isAuthenticated: () => !!role, user };
-      Object.assign(res.locals, { user, isAdmin: role === 'admin', showLoginButton: false });
+      Object.assign(res.locals, { bundlesCatalogEnabled: Boolean(search), user, isAdmin: role === 'admin', showLoginButton: false });
       next();
     });
     app.get('/fixture', (_req, res) =>
@@ -206,7 +212,8 @@ export async function openBundleAdminFixture({ port = 0, test, writes = true } =
     app.post('/fixture/reset', checkRole('admin'), (req, res, next) => {
       if (req.get('origin') !== origin) return res.sendStatus(403);
       return seed(db)
-        .then((fresh) => {
+        .then(async (fresh) => {
+          if (search) await search.rebuild();
           Object.assign(ids, fresh);
           return req.is('application/json')
             ? res.json(fresh)
@@ -225,7 +232,8 @@ export async function openBundleAdminFixture({ port = 0, test, writes = true } =
       AppDataSource.getRepository = getRepository;
     });
     app.get('/download-validation-results', checkRole('admin'), downloadValidationResults);
-    app.use('/admin/bundles', bundleAdminRoutes(db, writes));
+    if (search) app.use('/bundlecatalog', createBundleCatalogRouter(db, search, false, writes));
+    app.use('/admin/bundles', bundleAdminRoutes(db, writes, new BundleService(db, undefined, search)));
     app.use('/admin', checkRole('admin'));
     guardNativeBundleWrites(router);
     router.post('/api/resources/:resourceId/*', (_req, res) => {
@@ -239,7 +247,7 @@ export async function openBundleAdminFixture({ port = 0, test, writes = true } =
     await once(server, 'listening');
     origin = `http://127.0.0.1:${server.address().port}`;
     process.env.baseURL = origin;
-    return { origin, db, ids, close };
+    return { origin, db, ids, search, close };
   } catch (error) {
     await close();
     throw error;

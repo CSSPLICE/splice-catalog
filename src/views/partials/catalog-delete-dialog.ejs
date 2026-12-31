@@ -26,6 +26,12 @@
                   <label for="catalogBulkAcknowledgementInput" class="form-label">Type <strong><%= typeof deletionAcknowledgement === 'string' ? deletionAcknowledgement : 'DELETE SLC ITEM CATALOG' %></strong> to confirm.</label>
                   <input id="catalogBulkAcknowledgementInput" class="form-control" type="text" autocomplete="off" spellcheck="false">
                 </div>
+              <% if (typeof showIncomingMemberships !== 'undefined' && showIncomingMemberships) { %>
+                <section id="catalogDeleteIncoming" class="mb-3" hidden>
+                  <h3 id="catalogDeleteIncomingHeading" class="fs-6"></h3>
+                  <ul id="catalogDeleteIncomingList" class="small overflow-auto mb-0" style="max-height: 150px;"></ul>
+                </section>
+              <% } %>
                 <p id="catalogBulkConfirmationStatus" class="small text-muted" role="status" aria-live="polite" hidden></p>
               <p class="mb-0" id="catalogDeleteWarning"><%= typeof deletionWarning === 'string' ? deletionWarning : 'This permanently deletes this record from the catalog and search index. This action cannot be undone.' %></p>
             </div>

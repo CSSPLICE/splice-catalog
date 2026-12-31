@@ -32,7 +32,7 @@ export const catalogs = [
     title: 'Bundles Catalog',
     description: 'Books, chapters, sections, and their contents',
     icon: 'Layers',
-    href: '/admin/resources/slc_bundle_catalog',
+    href: '/bundlecatalog/',
   },
 ];
 

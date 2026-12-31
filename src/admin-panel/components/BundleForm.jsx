@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FormActions, ResourceFormCard, ResourcePage, ResourceState, RecordDetailsCard } from './ResourcePresentation';
 import BundleMembershipEditor, { BundleParents } from './BundleMemberships';
 import { bundleListPath, bundleRecordPath, bundleRequest } from './bundleAdmin';
@@ -52,6 +52,8 @@ export function BundleFindings({ findings }) {
 export default function BundleForm({ resource, action, record }) {
   const editing = action.name === 'edit';
   const navigate = useNavigate();
+  const returnTo = new URLSearchParams(useLocation().search).get('returnTo');
+  const publicCatalog = editing && /^\/bundlecatalog\/(?:\?[^#]*)?$/.test(returnTo || '') ? returnTo : null;
   const [stored, setStored] = useState(null);
   const [input, setInput] = useState({});
   const [findings, setFindings] = useState([]);
@@ -80,7 +82,10 @@ export default function BundleForm({ resource, action, record }) {
     };
   }, [editing, record?.id]);
 
-  const cancel = () => navigate(editing ? bundleRecordPath(record.id) : bundleListPath);
+  const cancel = () => {
+    if (publicCatalog) window.location.assign(publicCatalog);
+    else navigate(editing ? bundleRecordPath(record.id) : bundleListPath);
+  };
   const field = ([key, label, mode]) => {
     const value = stored?.bundle?.[key];
     const text = input[key] ?? (Array.isArray(value) ? value.join('\n') : (value ?? ''));
@@ -131,7 +136,10 @@ export default function BundleForm({ resource, action, record }) {
         metadata,
         ...(editing ? { revision: stored.revision } : {}),
       });
-      if (!response.findings.length) return navigate(bundleRecordPath(response.id));
+      if (!response.findings.length) {
+        if (publicCatalog) return window.location.assign(publicCatalog);
+        return navigate(bundleRecordPath(response.id));
+      }
       setFindings(response.findings);
       setMessage('Bundle saved.');
       setSavedID(response.id);
@@ -182,7 +190,9 @@ export default function BundleForm({ resource, action, record }) {
           >
             {message && (
               <ResourceState>
-                {message} <Link to={bundleRecordPath(savedID)}>View Bundle</Link>
+                {message}{' '}
+                {publicCatalog ? <a href={publicCatalog}>Return to Bundles Catalog</a> :
+                  <Link to={bundleRecordPath(savedID)}>View Bundle</Link>}
               </ResourceState>
             )}
             {error && (

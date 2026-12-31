@@ -1,6 +1,9 @@
 import { Router, type Request, type Response } from 'express';
 import { In, type DataSource } from 'typeorm';
 import { AppDataSource } from '../db/data-source.js';
+import { bundleAdminWritesEnabled } from '../admin-panel/bundle-admin-routes.js';
+import { roles } from '../middleware/middleware.js';
+import { uploadActor } from '../middleware/uploadAccess.js';
 import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { BundleService } from '../services/BundleService.js';
@@ -121,6 +124,7 @@ export function createBundleCatalogRouter(
   db: DataSource = AppDataSource,
   search = new BundleSearch(db),
   showDemo = bundlesPrototypeEnabled(),
+  writes = db === AppDataSource && bundleAdminWritesEnabled(),
 ) {
   const router = Router();
   const bundles = new BundleService(db);
@@ -187,6 +191,8 @@ export function createBundleCatalogRouter(
     return res.render('pages/bundlecatalog', {
       title: 'Bundles Catalog',
       items,
+      canManageBundles: writes && uploadActor(req)?.roles.includes(roles.admin) === true,
+      catalogReturnTo: req.originalUrl,
       total: catalogCount,
       matched,
       exportLimited,

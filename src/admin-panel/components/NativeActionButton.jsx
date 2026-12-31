@@ -19,11 +19,13 @@ export default function NativeActionButton(props) {
       onClick: (event) => {
         event.preventDefault();
         event.stopPropagation();
+        const menu = event.currentTarget.closest('details');
         deletion.open(
           [{ id: props.recordId, params: { id: props.recordId }, recordActions: [props.action] }],
           false,
-          event.currentTarget.closest('details')?.querySelector('summary') || event.currentTarget,
+          menu?.querySelector('summary') || event.currentTarget,
         );
+        if (menu) menu.open = false;
       },
       onKeyDown: (event) => {
         if (['Enter', ' '].includes(event.key)) {

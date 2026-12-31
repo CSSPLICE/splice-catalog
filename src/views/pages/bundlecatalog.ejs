@@ -86,6 +86,9 @@
                 <%- include('../partials/catalog-row-actions', {
                   item, actionId: `bundle-row-actions-${index}`, catalogViewURL: detailURL,
                   catalogDownloadURL: isDemo ? null : `${detailURL}/download`,
+                  catalogEditURL: canManageBundles && !isDemo
+                    ? `/admin/resources/slc_bundle_catalog/records/${item.id}/edit?returnTo=${encodeURIComponent(catalogReturnTo)}`
+                    : null,
                 }) %>
               </td>
             </tr>
@@ -96,7 +99,13 @@
     <%- include('../partials/catalog-pagination', { paginationLabel: 'Bundles catalog' }) %>
   </main>
 
-  <% if (admin) { %>
+  <% if (canManageBundles) { %>
+    <%- include('../partials/catalog-delete-dialog', {
+      catalogAdminConfig: {},
+      showIncomingMemberships: true,
+      deletionWarning: 'This permanently deletes the selected Bundles from the catalog and search index. Affected incoming memberships are removed. Child records remain in their catalogs.',
+    }) %>
+  <% } else if (admin) { %>
     <dialog id="bundleDeletePreview" class="catalog-delete-modal bundle-delete-preview p-0" aria-labelledby="bundleDeleteHeading" aria-describedby="bundleDeleteWarning">
       <div class="modal-content">
         <div class="modal-header"><h2 id="bundleDeleteHeading" class="modal-title fs-5">Deletion preview</h2></div>
@@ -108,6 +117,8 @@
         <form method="dialog" class="modal-footer"><button type="submit" class="btn btn-outline-secondary" autofocus>Close preview</button></form>
       </div>
     </dialog>
+  <% } %>
+  <% if (admin) { %>
     <script src="/js/bundle-catalog-selection.js" defer></script>
   <% } %>
   <script src="/js/catalog-pagination.js" defer></script>

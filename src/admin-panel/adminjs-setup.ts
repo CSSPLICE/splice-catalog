@@ -23,7 +23,7 @@ import { BundleService } from '../services/BundleService.js';
 import { AppDataSource } from '../db/data-source.js';
 import type { DataSource } from 'typeorm';
 import { Router } from 'express';
-import { guardNativeBundleWrites } from './bundle-admin-routes.js';
+import { bundleAdminWritesEnabled, guardNativeBundleWrites } from './bundle-admin-routes.js';
 const { buildRouter } = AdminJSExpress;
 
 class BundleAdminResource extends Resource {
@@ -461,7 +461,7 @@ export function createAdmin(db: DataSource = AppDataSource, bundleWrites = false
 }
 
 export function setup() {
-  const adminJs = createAdmin();
+  const adminJs = createAdmin(AppDataSource, bundleAdminWritesEnabled());
   // Rebuild custom components during development instead of serving a stale cached bundle.
   if (process.env.NODE_ENV !== 'production') {
     void adminJs.watch();

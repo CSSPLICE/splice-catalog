@@ -9,12 +9,15 @@
       <% } %>
     <% } else { %>
     <li><a class="dropdown-item catalog-row-view" href="<%= actions ? actions.basePath : '/catalog' %>/item/<%= encodeURIComponent(item.id) %>" data-usage-entry-click data-catalog-type="<%= actions ? actions.usageType : 'SLC_ITEM' %>" data-item-identifier="<%= actions ? item.id : encodeURIComponent(item.persistentID) %>">View</a></li>
-    <% if (!actions) { %>
-    <li><a class="dropdown-item catalog-row-edit" href="/catalog/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(typeof catalogReturnTo === 'string' ? catalogReturnTo : '/catalog') %>">Edit</a></li>
     <% } %>
-    <% if (actions && ['/toolcatalog', '/datasetcatalog'].includes(actions.basePath)) { %>
+    <% if (typeof catalogEditURL === 'string') { %>
+    <li><a class="dropdown-item catalog-row-edit" href="<%= catalogEditURL %>">Edit</a></li>
+    <% } else if (typeof catalogViewURL !== 'string' && !actions) { %>
+    <li><a class="dropdown-item catalog-row-edit" href="/catalog/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(typeof catalogReturnTo === 'string' ? catalogReturnTo : '/catalog') %>">Edit</a></li>
+    <% } else if (actions && ['/toolcatalog', '/datasetcatalog'].includes(actions.basePath)) { %>
     <li><a class="dropdown-item catalog-row-edit" href="<%= actions.basePath %>/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(actions.basePath) %>">Edit</a></li>
     <% } %>
+    <% if (typeof catalogViewURL !== 'string' || typeof catalogEditURL === 'string') { %>
     <li><button type="button" class="dropdown-item catalog-row-delete" data-item-id="<%= item.id %>" data-item-title="<%= item.title %>" data-item-platform="<%= item.platform_name || '' %>"<% if (actions && typeof actions.recordName === 'string') { %> data-item-name="<%= actions.recordName %>"<% } %>>Delete</button></li>
     <% } %>
   </ul>

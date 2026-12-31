@@ -141,7 +141,7 @@
     update();
     pageCheckbox.focus();
   });
-  previewButton.addEventListener('click', () => {
+  if (preview) previewButton.addEventListener('click', () => {
     byId('bundleDeleteCount').textContent = `${selected.size} selected ${selected.size === 1 ? 'Bundle' : 'Bundles'}`;
     const titles = [...selected.values()].map((title) => {
       const li = document.createElement('li');
@@ -151,5 +151,113 @@
     byId('bundleDeleteRecords').replaceChildren(...titles);
     preview.showModal();
   });
+  const modalElement = byId('catalogDeleteModal');
+  if (modalElement) {
+    const modal = window.bootstrap.Modal.getOrCreateInstance(modalElement);
+    const confirm = byId('catalogDeleteConfirm');
+    const status = byId('catalogBulkConfirmationStatus');
+    const incoming = byId('catalogDeleteIncoming');
+    let token;
+    let confirmedIds = [];
+    let opener;
+    let previewVersion = 0;
+    let deleting = false;
+
+    async function request(action, body) {
+      const response = await fetch(`/admin/bundles/deletion/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SPLICE-CSRF': '1' },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30000),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'The Bundle request could not be completed.');
+      return data;
+    }
+
+    function announce(message) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
+
+    async function openDeletion(ids, source) {
+      if (!ids.length || deleting) return;
+      const version = ++previewVersion;
+      const presentation = window.catalogDeletePresentation;
+      opener = source;
+      token = undefined;
+      confirm.disabled = true;
+      incoming.hidden = true;
+      byId('catalogDeleteHeading').textContent = ids.length === 1 ? 'Delete Bundle?' : `Delete ${ids.length} Bundles?`;
+      byId('catalogDeleteButtonLabel').textContent = presentation.deleteLabel(ids.length);
+      byId('catalogDeleteTitle').textContent = ids.length === 1 ? source.dataset.itemTitle || selected.get(ids[0]) || '' : '';
+      presentation.renderRecords([]);
+      announce('Checking selected Bundles and their relationships…');
+      modal.show(source);
+      try {
+        const data = await request('preview', { ids });
+        if (version !== previewVersion) return;
+        if (!data.confirmationToken || data.records?.length !== ids.length ||
+            !ids.every((id) => data.records.some((record) => record.id === id))) {
+          throw new Error('The selection changed. Refresh before trying again.');
+        }
+        const title = presentation.renderRecords(ids, data.records);
+        byId('catalogDeleteTitle').textContent = title || '';
+        const list = byId('catalogDeleteIncomingList');
+        list.replaceChildren(...data.incoming.map((row) => {
+          const entry = document.createElement('li');
+          entry.textContent = `${row.parentTitle} · Member ${row.position + 1} · ${row.targetPersistentID}`;
+          return entry;
+        }));
+        list.hidden = data.incoming.length === 0;
+        byId('catalogDeleteIncomingHeading').textContent = `Affected incoming memberships (${data.incomingCount})`;
+        incoming.hidden = false;
+        announce('');
+        token = data.confirmationToken;
+        confirmedIds = ids;
+        confirm.disabled = false;
+      } catch (error) {
+        if (version === previewVersion) announce(error.message);
+      }
+    }
+
+    previewButton.addEventListener('click', () => void openDeletion([...selected.keys()], previewButton));
+    document.querySelectorAll('.catalog-row-delete').forEach((button) => {
+      button.addEventListener('click', () => void openDeletion([Number(button.dataset.itemId)], button));
+    });
+    modalElement.addEventListener('hide.bs.modal', (event) => {
+      if (deleting) event.preventDefault();
+      else previewVersion++;
+    });
+    modalElement.addEventListener('hidden.bs.modal', () => {
+      const toggle = opener?.closest('.dropdown')?.querySelector('.catalog-row-actions-toggle');
+      (toggle || opener)?.focus();
+    });
+
+    confirm.addEventListener('click', async () => {
+      if (deleting || !token) return;
+      const confirmationToken = token;
+      token = undefined;
+      deleting = true;
+      confirm.disabled = true;
+      byId('catalogDeleteSpinner').hidden = false;
+      announce('Deleting selected Bundles…');
+      try {
+        const { deleted } = await request('execute', { confirmationToken });
+        if (deleted?.length !== confirmedIds.length || !confirmedIds.every((id) => deleted.includes(id))) {
+          throw new Error('The deletion could not be confirmed. Refresh the catalog to check the current records.');
+        }
+        for (const id of deleted) selected.delete(id);
+        update();
+        location.reload();
+      } catch (error) {
+        announce(error.message || 'The deletion could not be confirmed. Refresh the catalog before trying again.');
+      } finally {
+        deleting = false;
+        byId('catalogDeleteSpinner').hidden = true;
+      }
+    });
+  }
   update();
 })();

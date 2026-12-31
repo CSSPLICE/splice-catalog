@@ -19,6 +19,10 @@ const lifetimeMs = 2 * 60_000;
 type Confirmation = { ids: number[]; subject: string; revision: string; expiresAt: number };
 type Snapshot = NonNullable<Awaited<ReturnType<BundleService['getBundle']>>>;
 
+export function bundleAdminWritesEnabled(env = process.env) {
+  return env.NODE_ENV === 'development' && env.BUNDLE_ADMIN_WRITES === 'true';
+}
+
 export function guardNativeBundleWrites(router: Router) {
   router.post('/api/resources/slc_bundle_catalog/*', (_req, res) => {
     res.status(403).json({ message: 'Use the protected Bundle workflow.' });
@@ -48,7 +52,11 @@ function revision(value: unknown) {
   return value;
 }
 
-export function bundleAdminRoutes(db: DataSource = AppDataSource, enableFixtureWrites = false) {
+export function bundleAdminRoutes(
+  db: DataSource = AppDataSource,
+  enableFixtureWrites = false,
+  bundles = new BundleService(db),
+) {
   if (
     enableFixtureWrites &&
     (db === AppDataSource ||
@@ -59,7 +67,6 @@ export function bundleAdminRoutes(db: DataSource = AppDataSource, enableFixtureW
     throw new Error('Bundle admin mutations require an isolated fixture database.');
   }
   const router = Router();
-  const bundles = new BundleService(db);
   const confirmations = new Map<string, Confirmation>();
 
   router.use(checkRole(roles.admin), (_req, res, next) => {
@@ -85,7 +92,7 @@ export function bundleAdminRoutes(db: DataSource = AppDataSource, enableFixtureW
   }
 
   const enabled: import('express').RequestHandler = (_req, res, next) => {
-    if (enableFixtureWrites) return next();
+    if (enableFixtureWrites || (db === AppDataSource && bundleAdminWritesEnabled())) return next();
     res.status(403).json({ message: 'Live Bundle writes are disabled.' });
   };
 

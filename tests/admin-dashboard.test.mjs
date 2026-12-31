@@ -236,7 +236,7 @@ test(
             '/admin/resources/slc_tools_catalog/actions/new',
             '/datasetcatalog/',
             '/admin/resources/dataset_catalog/actions/new',
-            '/admin/resources/slc_bundle_catalog',
+            '/bundlecatalog/',
           ],
         );
         assert.deepEqual(await page.$$eval('.splice-admin-tool', (links) => links.map((a) => a.getAttribute('href'))), [

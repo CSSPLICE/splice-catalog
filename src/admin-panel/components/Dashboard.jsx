@@ -73,26 +73,15 @@ export default function Dashboard() {
                   </span>
                 </div>
                 <div className="splice-admin-card-actions">
-                  {bundles ? (
-                    <Link
-                      className="splice-admin-button splice-admin-button-outline"
-                      to={catalog.href}
-                      aria-label="Manage Bundles Catalog"
-                    >
-                      <AdminIcon name="List" size={18} />
-                      Manage Catalog
-                    </Link>
-                  ) : (
-                    <a
-                      className="splice-admin-button splice-admin-button-outline"
-                      href={catalog.href}
-                      aria-label={`Manage ${catalog.title}`}
-                    >
-                      <AdminIcon name="List" size={18} />
-                      Manage Catalog
-                      <AdminIcon name="ExternalLink" size={16} className="splice-admin-button-external-icon" />
-                    </a>
-                  )}
+                  <a
+                    className="splice-admin-button splice-admin-button-outline"
+                    href={catalog.href}
+                    aria-label={`Manage ${catalog.title}`}
+                  >
+                    <AdminIcon name="List" size={18} />
+                    Manage Catalog
+                    <AdminIcon name="ExternalLink" size={16} className="splice-admin-button-external-icon" />
+                  </a>
                   {writable && (
                     <Link
                       className="splice-admin-button splice-admin-button-primary"

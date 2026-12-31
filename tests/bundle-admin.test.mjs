@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import puppeteer from 'puppeteer';
-import { bundleAdminRoutes } from '../src/admin-panel/bundle-admin-routes.ts';
+import { bundleAdminRoutes, bundleAdminWritesEnabled } from '../src/admin-panel/bundle-admin-routes.ts';
 import { BundleService } from '../src/services/BundleService.ts';
 import { slc_bundle_catalog } from '../src/db/entities/SLCBundleCatalog.ts';
 import { seedBundleTestContent, bundlesMysqlEnabled } from './helpers/bundles-mysql.mjs';
@@ -18,7 +18,17 @@ const edit = (id) => `${root}/records/${id}/edit`;
 const api = (path = '') => `/admin/bundles${path}`;
 const actor = { subject: 'fixture-admin', roles: ['admin'] };
 const chrome = process.env.CHROME_BIN;
+const chromeWS = process.env.BUNDLE_ADMIN_BROWSER_WS;
+const bootstrap = resolve('node_modules/.cache/usage-dashboard');
 const screenshots = process.env.BUNDLE_ADMIN_SCREENSHOTS || '/tmp/splice-phase5-screenshots';
+
+test('Bundle administrator writes require an explicit development opt-in', () => {
+  assert.equal(bundleAdminWritesEnabled({}), false);
+  assert.equal(bundleAdminWritesEnabled({ NODE_ENV: 'development' }), false);
+  assert.equal(bundleAdminWritesEnabled({ NODE_ENV: 'development', BUNDLE_ADMIN_WRITES: 'false' }), false);
+  assert.equal(bundleAdminWritesEnabled({ NODE_ENV: 'development', BUNDLE_ADMIN_WRITES: 'true' }), true);
+  assert.equal(bundleAdminWritesEnabled({ NODE_ENV: 'production', BUNDLE_ADMIN_WRITES: 'true' }), false);
+});
 
 test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnabled, timeout: 240_000 }, async (t) => {
   const fixture = await openBundleAdminFixture({ test: t });
@@ -295,24 +305,53 @@ test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnable
   await t.test(
     'browser actions and responsive visual evidence',
     {
-      skip: !chrome || !existsSync(chrome) ? 'Set CHROME_BIN to an installed Chrome executable' : false,
+      skip: !(chromeWS || (chrome && existsSync(chrome))) ? 'Set BUNDLE_ADMIN_BROWSER_WS or CHROME_BIN' : false,
     },
     async (browserTest) => {
       await post('/fixture/reset', {});
       await mkdir(screenshots, { recursive: true });
-      const browser = await puppeteer.launch({ executablePath: chrome, headless: true });
+      const browser = chromeWS
+        ? await puppeteer.connect({ browserWSEndpoint: chromeWS })
+        : await puppeteer.launch({ executablePath: chrome, headless: true });
       try {
         const page = await browser.newPage();
         const errors = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.setRequestInterception(true);
         let failList = false;
-        page.on('request', (request) => {
-          if (!request.url().startsWith(origin)) return request.abort();
-          if (failList && new URL(request.url()).pathname === '/admin/api/resources/slc_bundle_catalog/actions/list') {
+        page.on('request', async (request) => {
+          const url = new URL(request.url());
+          if (url.origin !== origin) {
+            const assets = {
+              'bootstrap.min.css': 'text/css',
+              'bootstrap.bundle.min.js': 'application/javascript',
+            };
+            const name = url.pathname.split('/').pop();
+            if (url.hostname !== 'cdn.jsdelivr.net' || !assets[name]) return request.abort();
+            const file = join(bootstrap, name);
+            if (!existsSync(file)) return request.continue();
+            return request.respond({
+              status: 200,
+              contentType: assets[name],
+              headers: { 'access-control-allow-origin': '*' },
+              body: await readFile(file),
+            });
+          }
+          if (failList && url.pathname === '/admin/api/resources/slc_bundle_catalog/actions/list') {
             return request.respond({ status: 503 });
           }
-          return request.continue();
+          if (!chromeWS) return request.continue();
+          try {
+            const response = await fetch(url, {
+              headers: request.headers(), method: request.method(), body: request.postData(), redirect: 'manual',
+            });
+            const headers = Object.fromEntries(response.headers);
+            delete headers['content-encoding'];
+            delete headers['content-length'];
+            return request.respond({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) });
+          } catch {
+            return request.abort();
+          }
         });
         const open = (path) => page.goto(origin + path, { waitUntil: 'networkidle0' });
         const shot = (name) => page.screenshot({ path: join(screenshots, `${name}.png`) });
@@ -326,7 +365,17 @@ test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnable
         await open('/fixture');
         await Promise.all([page.waitForNavigation(), page.click('button[value=admin]')]);
         await text('14 records');
+        const manage = '[aria-label="Manage Bundles Catalog"]';
+        assert.equal(await page.$eval(manage, (link) => link.getAttribute('href')), '/bundlecatalog/');
+        await text('Browse / Edit / Delete');
         await shot('01-dashboard-1440');
+        if (fixture.search) {
+          await Promise.all([page.waitForNavigation(), page.click(manage)]);
+          assert.equal(new URL(page.url()).pathname, '/bundlecatalog/');
+          await open('/admin');
+        }
+        await page.click('[aria-label="Create new Bundles Catalog record"]');
+        await page.waitForSelector('#bundle-field-persistentID');
         await browserTest.test('filtered empty table and failed initial list request remain distinct', async () => {
           await open(root + '?filters.title=missing-title');
           await text('No records match the current filters.');
@@ -371,7 +420,7 @@ test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnable
         await text('Showing 1–10 of 14 records');
         await shot('02-bundles-list-1440');
 
-        await open(root + '/actions/new');
+        await page.locator('.splice-admin-list-actions a').filter((link) => link.textContent.includes('Create New')).click();
         await page.waitForSelector('#bundle-field-persistentID');
         await shot('03-create-bundle-1440');
         await page.type('#bundle-field-persistentID', fixtureID('browser-created'));
@@ -392,6 +441,7 @@ test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnable
         await shot('04-bundle-detail-1440');
         await open(edit(ids.shared));
         await page.waitForSelector('#bundle-child-id');
+        await shot('04-edit-bundle-1440');
         await page.type('#bundle-child-id', fixtureID('activity'));
         await page.click('.splice-bundle-lookup button');
         await text('Add membership');
@@ -407,11 +457,95 @@ test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnable
           () => document.querySelectorAll('[data-section=membership-editor] ol li').length === 2,
         );
 
-        await open(show(ids.shared));
-        await page.click('[data-testid=action-delete]');
+        await open(root);
+        const sharedRow = `tr[data-id="${ids.shared}"]`;
+        await page.click(`${sharedRow} [data-testid=actions-dropdown]`);
+        const menu = `${sharedRow} .splice-admin-row-action-links:popover-open`;
+        assert.deepEqual(await page.$$eval(`${menu} a`, (links) => links.map((link) => link.textContent.trim())),
+          ['View', 'Edit', 'Delete']);
+        await page.click(`${menu} [data-testid=action-delete]`);
         await text('Affected incoming memberships (2)');
         await shot('07-deletion-confirmation-1440');
         await page.keyboard.press('Escape');
+        await browserTest.test('public row actions and search use the protected Bundle workflows', {
+          skip: !fixture.search,
+        }, async () => {
+          const created = await bundles.getBundle(fixtureID('browser-created'));
+          assert.ok(created);
+          const id = created.bundle.id;
+          const parent = await post(api(), payload('browser-parent', { contains: [created.bundle.persistentID] }));
+          assert.equal(parent.status, 201);
+          const parentId = (await parent.json()).id;
+          const catalog = '/bundlecatalog/?query=Browser';
+          for (const cookie of [undefined, owner]) {
+            const html = await (await request(catalog, { cookie })).text();
+            assert.match(html, /Fixture Browser/);
+            assert.doesNotMatch(html, /catalog-row-edit|catalog-row-delete/);
+            assert.equal((await request(api('/deletion/preview'), { cookie, body: { ids: [id] } })).status,
+              cookie ? 403 : 401);
+          }
+          const row = `tr[data-catalog-record-id="${id}"]`;
+          const menu = `${row} .catalog-row-actions-toggle`;
+          await open(catalog);
+          await page.click(menu);
+          await Promise.all([page.waitForNavigation(), page.click(`${row} .catalog-row-view`)]);
+          assert.equal(new URL(page.url()).pathname, `/bundlecatalog/item/${id}`);
+          await open(catalog);
+          await page.click(menu);
+          await Promise.all([page.waitForNavigation(), page.click(`${row} .catalog-row-edit`)]);
+          await page.waitForSelector('#bundle-child-id');
+          assert.equal(new URL(page.url()).pathname, edit(id));
+          await page.$eval('#bundle-field-title', (element) => element.select());
+          await page.keyboard.type('Fixture Browser Revised');
+          const [edited] = await Promise.all([
+            page.waitForResponse((response) => response.url().endsWith(api(`/${id}/edit`))),
+            page.click('form[data-css="bundle-form"] button[type="submit"]'),
+          ]);
+          assert.equal(edited.status(), 200);
+          assert.equal((await read(id)).bundle.title, 'Fixture Browser Revised');
+          assert.match(await (await get('/bundlecatalog/?query=Revised')).text(), /Fixture Browser Revised/);
+
+          const returnLink = `form[data-css="bundle-form"] a[href="${catalog}"]`;
+          await page.waitForSelector(returnLink);
+          await Promise.all([page.waitForNavigation(), page.click(returnLink)]);
+          assert.equal(new URL(page.url()).search, '?query=Browser');
+          await page.click(menu);
+          await page.click(`${row} .catalog-row-delete`);
+          await page.waitForSelector('#catalogDeleteConfirm:not([disabled])', { visible: true });
+          await page.waitForFunction(() => {
+            const style = getComputedStyle(document.getElementById('catalogDeleteModal'));
+            return style.position === 'fixed' && style.opacity === '1';
+          });
+          await text('Affected incoming memberships (1)');
+          await shot('11-public-deletion-confirmation-1440');
+          const [deleted] = await Promise.all([
+            page.waitForResponse((response) => response.url().endsWith(api('/deletion/execute'))),
+            page.waitForNavigation(),
+            page.click('#catalogDeleteConfirm'),
+          ]);
+          assert.equal(deleted.status(), 200);
+          assert.equal(await bundles.getBundleById(id), null);
+          assert.deepEqual((await read(parentId)).contains, []);
+          assert.doesNotMatch(await (await get('/bundlecatalog/?query=Revised')).text(), /Fixture Browser Revised/);
+
+          const another = await post(api(), payload('browser-bulk'));
+          assert.equal(another.status, 201);
+          const anotherId = (await another.json()).id;
+          await open(catalog);
+          await page.click('#catalogSelectMatching');
+          await text('2 selected across all pages');
+          await page.click('#catalogBulkDelete');
+          await page.waitForSelector('#catalogDeleteConfirm:not([disabled])', { visible: true });
+          assert.equal(await page.$eval('#catalogDeleteButtonLabel', (node) => node.textContent), 'Delete 2 records');
+          const [bulk] = await Promise.all([
+            page.waitForResponse((response) => response.url().endsWith(api('/deletion/execute'))),
+            page.waitForNavigation(),
+            page.click('#catalogDeleteConfirm'),
+          ]);
+          assert.equal(bulk.status(), 200);
+          assert.equal(await bundles.getBundleById(parentId), null);
+          assert.equal(await bundles.getBundleById(anotherId), null);
+        });
         await page.setViewport({ width: 375, height: 850, isMobile: true, hasTouch: true });
         await open(root);
         await text('Fixture Section');
