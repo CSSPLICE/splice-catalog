@@ -937,7 +937,7 @@
   }
 }
 
-/* Individual catalog deletion uses the public endpoint; native AdminJS deletion remains disabled. */
+/* Catalog Delete buttons share styling across deletion workflows. */
 .splice-admin-row-action-links button.splice-admin-catalog-delete {
   margin-top: 5px;
   padding-top: 12px;

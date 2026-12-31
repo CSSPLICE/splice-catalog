@@ -50,6 +50,23 @@ function ListRecord({ resource, record, actionPerformed, isLoading, onSelect, is
   const deletion = useContext(CatalogDeletionContext);
   const canView = record.recordActions.some(({ name }) => name === 'show');
   const edit = record.recordActions.find(({ name }) => name === 'edit');
+  const bundleDelete = bundles && record.recordActions.find(({ name }) => name === 'delete');
+  const showCatalogDelete = Boolean(target && canView && deletion);
+  const deleteButton = (bundleDelete || showCatalogDelete) && (
+    <button
+      type="button"
+      className="splice-admin-catalog-delete"
+      data-testid={showCatalogDelete ? 'catalog-record-delete' : undefined}
+      disabled={isLoading || (showCatalogDelete && !deletion.canDelete(target.id))}
+      onClick={showCatalogDelete ? () => {
+        deletion.open(record, menu.current.querySelector('summary'));
+        menu.current.open = false;
+      } : undefined}
+    >
+      <Icon icon="Trash2" />
+      Delete
+    </button>
+  );
   const primary =
     record.recordActions.find(({ name }) => name === 'show') ||
     record.recordActions.find(({ name }) => name === 'edit');
@@ -97,7 +114,7 @@ function ListRecord({ resource, record, actionPerformed, isLoading, onSelect, is
         {(catalog ? canView || edit : record.recordActions.length > 0) && (
           <ResourceRowActions recordId={record.id} menuRef={menu}>
             {(catalog
-              ? record.recordActions.filter(({ name }) => ['show', 'edit'].includes(name) || bundles && name === 'delete')
+              ? record.recordActions.filter(({ name }) => ['show', 'edit'].includes(name))
               : record.recordActions.filter(({ name }) => name === 'show')
             ).map((action) => (
               <ActionButton
@@ -108,13 +125,13 @@ function ListRecord({ resource, record, actionPerformed, isLoading, onSelect, is
                 actionPerformed={actionPerformed}
               >
                 <a>
-                  <Icon icon={catalog ? (action.name === 'show' ? 'Eye' : action.name === 'edit' ? 'Edit' : 'Trash2') : action.icon} />
+                  <Icon icon={catalog ? (action.name === 'show' ? 'Eye' : 'Edit') : action.icon} />
                   {jobs
                     ? 'View Job'
                     : catalog
                       ? action.name === 'show'
                         ? 'View'
-                        : action.name === 'edit' ? 'Edit' : 'Delete'
+                        : 'Edit'
                       : aliases
                         ? 'View'
                         : 'View Details'}
@@ -162,21 +179,16 @@ function ListRecord({ resource, record, actionPerformed, isLoading, onSelect, is
                     </a>
                   </ActionButton>
                 ))}
-            {target && canView && deletion && (
-              <button
-                type="button"
-                className="splice-admin-catalog-delete"
-                data-testid="catalog-record-delete"
-                disabled={isLoading || !deletion.canDelete(target.id)}
-                onClick={() => {
-                  deletion.open(record, menu.current.querySelector('summary'));
-                  menu.current.open = false;
-                }}
+            {bundleDelete ? (
+              <ActionButton
+                action={bundleDelete}
+                resourceId={resource.id}
+                recordId={record.id}
+                actionPerformed={actionPerformed}
               >
-                <Icon icon="Trash2" />
-                Delete
-              </button>
-            )}
+                {deleteButton}
+              </ActionButton>
+            ) : deleteButton}
           </ResourceRowActions>
         )}
       </TableCell>

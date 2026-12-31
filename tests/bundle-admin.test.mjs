@@ -11,6 +11,7 @@ import { seedBundleTestContent, bundlesMysqlEnabled } from './helpers/bundles-my
 import { fixtureID, fixtureJob, fixtureMetadata, openBundleAdminFixture } from './helpers/bundle-admin-fixture.mjs';
 import express from 'express';
 import { once } from 'node:events';
+import { checkActionMenu } from './helpers/admin-action-menu.mjs';
 
 const root = '/admin/resources/slc_bundle_catalog';
 const show = (id) => `${root}/records/${id}/show`;
@@ -459,14 +460,31 @@ test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnable
 
         await open(root);
         const sharedRow = `tr[data-id="${ids.shared}"]`;
-        await page.click(`${sharedRow} [data-testid=actions-dropdown]`);
+        const trigger = `${sharedRow} [data-testid=actions-dropdown]`;
+        await page.focus(trigger);
+        await page.keyboard.press('Enter');
         const menu = `${sharedRow} .splice-admin-row-action-links:popover-open`;
-        assert.deepEqual(await page.$$eval(`${menu} a`, (links) => links.map((link) => link.textContent.trim())),
-          ['View', 'Edit', 'Delete']);
-        await page.click(`${menu} [data-testid=action-delete]`);
+        await page.waitForSelector(menu);
+        assert.deepEqual(
+          await page.$$eval(`${menu} :is(a, button)`, (actions) => actions.map((action) => action.textContent.trim())),
+          ['View', 'Edit', 'Delete'],
+        );
+        const deleteButton = `${menu} button.splice-admin-catalog-delete[data-testid=action-delete]`;
+        await page.waitForSelector(deleteButton);
+        for (const label of ['View', 'Edit', 'Delete']) {
+          await page.keyboard.press('Tab');
+          assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), label);
+        }
+        await page.keyboard.press('Space');
         await text('Affected incoming memberships (2)');
         await shot('07-deletion-confirmation-1440');
         await page.keyboard.press('Escape');
+        await page.waitForSelector('dialog[open]', { hidden: true });
+        await page.waitForFunction(
+          (selector) => document.querySelector(selector) === document.activeElement,
+          {},
+          trigger,
+        );
         await browserTest.test('public row actions and search use the protected Bundle workflows', {
           skip: !fixture.search,
         }, async () => {
@@ -549,6 +567,7 @@ test('Phase 5 Bundle AdminJS with disposable MySQL', { skip: !bundlesMysqlEnable
         await page.setViewport({ width: 375, height: 850, isMobile: true, hasTouch: true });
         await open(root);
         await text('Fixture Section');
+        await checkActionMenu({ page });
         await shot('08-mobile-list-375');
         await open(edit(ids.shared));
         await page.waitForSelector('#bundle-child-id');

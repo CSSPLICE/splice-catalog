@@ -3,6 +3,8 @@
 For **Ontology Classes, Ontology Relations, Ontology Aliases, and Item
 Classification** developers. Examples are guidance only; the approved UI is frozen.
 
+For public and AdminJS catalog pages, see [Catalog UI components](../ui-components.md).
+
 ## Registration and boundaries
 
 [`src/admin-panel/adminjs-setup.ts`](../../src/admin-panel/adminjs-setup.ts)
@@ -176,7 +178,8 @@ and uncertain-save protection. Layout primitives do not submit or validate.
 - **Bundles:** the shared confirmation dialog and selected-record controls call
   the protected Bundle preview and execution endpoints. The preview shows affected
   incoming declarations, and the transaction checks a fresh graph revision before
-  deleting. The normal application keeps creation, editing, and deletion disabled.
+  deleting. The normal application enables Bundle administrator writes only with
+  the development opt-in.
 - **Search Alias and Validation:** `useNativeDeletion(resource, refresh,
   unavailable=false)` in `useNativeDeletion.jsx` previews native `delete` or
   `bulkDelete` with GET, then confirms with POST through AdminJS `ApiClient`.

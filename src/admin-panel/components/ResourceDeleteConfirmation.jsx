@@ -13,6 +13,7 @@ export default function ResourceDeleteConfirmation({
   onCancel,
   onConfirm,
   confirmLabel,
+  opener,
   children,
   wide = false,
 }) {
@@ -21,7 +22,7 @@ export default function ResourceDeleteConfirmation({
     id = useId();
   useEffect(() => {
     const active = document.activeElement;
-    const previous = active?.closest('details')?.querySelector('summary') || active;
+    const previous = opener?.current || active?.closest('details')?.querySelector('summary') || active;
     const node = dialog.current;
     node.showModal();
     cancel.current.focus({ preventScroll: true });
@@ -33,7 +34,7 @@ export default function ResourceDeleteConfirmation({
           .querySelector('.splice-admin-list-heading h1, .splice-admin-resource-page h1')
           ?.focus({ preventScroll: true });
     };
-  }, []);
+  }, [opener]);
   return (
     <dialog
       ref={dialog}

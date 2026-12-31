@@ -154,7 +154,6 @@ export default function useNativeDeletion(resource, refresh, unavailable = false
       }
       active.current = false;
       setTarget(null);
-      trigger.current?.isConnected && trigger.current.focus({ preventScroll: true });
     } catch (error) {
       if (!mounted.current) return;
       if (confirmed) {
@@ -227,7 +226,6 @@ export default function useNativeDeletion(resource, refresh, unavailable = false
     active.current = false;
     setTarget(null);
     setState({});
-    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
   };
-  return { target, ...state, open, confirm, cancel, unavailable };
+  return { target, ...state, open, confirm, cancel, unavailable, opener: trigger };
 }
