@@ -2,6 +2,12 @@
 <div class="dropdown">
   <button type="button" class="btn btn-sm btn-light border catalog-row-actions-toggle" id="<%= actionId %>" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Actions for <%= item.title %>">⋯</button>
   <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="<%= actionId %>">
+    <% if (typeof catalogViewURL === 'string') { %>
+      <li><a class="dropdown-item catalog-row-view" href="<%= catalogViewURL %>" data-catalog-return-link>View</a></li>
+      <% if (typeof catalogDownloadURL === 'string') { %>
+        <li><a class="dropdown-item" href="<%= catalogDownloadURL %>" download>Download Bundle</a></li>
+      <% } %>
+    <% } else { %>
     <li><a class="dropdown-item catalog-row-view" href="<%= actions ? actions.basePath : '/catalog' %>/item/<%= encodeURIComponent(item.id) %>" data-usage-entry-click data-catalog-type="<%= actions ? actions.usageType : 'SLC_ITEM' %>" data-item-identifier="<%= actions ? item.id : encodeURIComponent(item.persistentID) %>">View</a></li>
     <% if (!actions) { %>
     <li><a class="dropdown-item catalog-row-edit" href="/catalog/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(typeof catalogReturnTo === 'string' ? catalogReturnTo : '/catalog') %>">Edit</a></li>
@@ -10,5 +16,6 @@
     <li><a class="dropdown-item catalog-row-edit" href="<%= actions.basePath %>/item/<%= encodeURIComponent(item.id) %>/edit?returnTo=<%= encodeURIComponent(actions.basePath) %>">Edit</a></li>
     <% } %>
     <li><button type="button" class="dropdown-item catalog-row-delete" data-item-id="<%= item.id %>" data-item-title="<%= item.title %>" data-item-platform="<%= item.platform_name || '' %>"<% if (actions && typeof actions.recordName === 'string') { %> data-item-name="<%= actions.recordName %>"<% } %>>Delete</button></li>
+    <% } %>
   </ul>
 </div>

@@ -58,7 +58,7 @@ const rows = await search.rows(result.hits);
 
 Build SDK filters from allowlisted fields and quoted values. Bundles maps the missing type choice to `type IS NULL`. Use `totalHits` and keep the query and filters in page links.
 
-Use the same criteria for downloads and selection. Bundles hydrates full records for exports and rejects requests that reach the 1,000-hit ceiling. The admin selection is a read-only preview.
+Use the same criteria for downloads and selection. Bundles verifies batches against a MySQL snapshot and exports up to 5,000 matches. See the [catalog export guide](catalog-exports.md) for limits and safeguards.
 
 ## Reuse ontology and search aliases
 
@@ -112,5 +112,5 @@ The test uses local Docker images `mysql:8` and `getmeili/meilisearch:v1.35.0`. 
 | Filter or sort returns an error | Check the requested attribute and the settings task for the queried index. |
 | Record is missing or stale | Compare the MySQL row with the indexed document and retry by numeric ID. Check failed tasks before rebuilding. |
 | Old record survives a backfill | Use a rebuild to replace the whole index. Upserting current rows alone leaves stale IDs. |
-| Results stop at 1,000 | Check `pagination.maxTotalHits`. Narrow the filters before exporting or selecting all matches. |
+| Bundles still stop at 1,000 | Run a Bundle index rebuild to apply the current pagination settings and export verification fields. |
 | Synonym has no effect | Check whether the alias is active and run the settings sync for that catalog. |

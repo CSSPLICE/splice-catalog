@@ -9,13 +9,14 @@ import { catalogRenderHelpers } from '../src/utils/catalogRendering.ts';
 import { filterCatalogItems, normalizeCatalogItem, parseCatalogCriteria } from '../src/utils/catalogSearch.ts';
 
 const executablePath = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chromeWS = process.env.CATALOG_BROWSER_WS;
 const bootstrapCache = resolve('node_modules/.cache/usage-dashboard');
 
 test(
   'catalog pagination uses local results and keeps bottom controls accessible',
   {
     skip:
-      !existsSync(executablePath) || !existsSync(bootstrapCache + '/bootstrap.min.css')
+      (!chromeWS && !existsSync(executablePath)) || !existsSync(bootstrapCache + '/bootstrap.min.css')
         ? 'Requires Chrome and the existing Bootstrap test cache'
         : false,
     timeout: 120000,
@@ -67,13 +68,26 @@ test(
     const base = `http://127.0.0.1:${server.address().port}`;
     let browser;
     try {
-      browser = await puppeteer.launch({ executablePath, headless: true });
+      browser = chromeWS
+        ? await puppeteer.connect({ browserWSEndpoint: chromeWS })
+        : await puppeteer.launch({ executablePath, headless: true });
       const page = await browser.newPage();
       const errors = [];
+      let role = 'guest';
       page.on('pageerror', (error) => errors.push(error.message));
       await page.setRequestInterception(true);
-      page.on('request', (request) => {
-        if (request.url().startsWith(base)) return request.continue();
+      page.on('request', async (request) => {
+        if (new URL(request.url()).origin === base) {
+          const headers = { ...request.headers(), 'x-fixture-role': role };
+          if (!chromeWS) return request.continue({ headers });
+          const response = await fetch(request.url(), {
+            headers, method: request.method(), body: request.postData(), redirect: 'manual',
+          });
+          const responseHeaders = Object.fromEntries(response.headers);
+          delete responseHeaders['content-encoding'];
+          delete responseHeaders['content-length'];
+          return request.respond({ status: response.status, headers: responseHeaders, body: Buffer.from(await response.arrayBuffer()) });
+        }
         const name = request.url().includes('/css/bootstrap.min.css')
           ? 'bootstrap.min.css'
           : request.url().includes('/js/bootstrap.bundle.min.js')
@@ -94,7 +108,7 @@ test(
       });
       async function open({ width = 1440, mobile = false, admin = false, query = '?itemsPerPage=10' } = {}) {
         await page.setViewport({ width, height: 900, isMobile: mobile, hasTouch: mobile });
-        await page.setExtraHTTPHeaders({ 'x-fixture-role': admin ? 'admin' : 'guest' });
+        role = admin ? 'admin' : 'guest';
         await page.goto(base + '/catalog' + query, { waitUntil: 'load' });
         await page.waitForFunction(() => document.getElementById('recordCount').textContent.includes('of 123'));
         assert.equal(

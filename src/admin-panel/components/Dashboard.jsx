@@ -67,7 +67,9 @@ export default function Dashboard() {
                   </span>
                   <span>
                     <AdminIcon name="Search" size={18} />
-                    {writable ? 'Browse / Edit / Delete' : 'Browse'}
+                    <span>
+                      Browse / {writable ? 'Edit / Delete' : <span className="splice-admin-unavailable"><s>Edit / Delete</s> (unavailable)</span>}
+                    </span>
                   </span>
                 </div>
                 <div className="splice-admin-card-actions">
@@ -88,7 +90,7 @@ export default function Dashboard() {
                     >
                       <AdminIcon name="List" size={18} />
                       Manage Catalog
-                      <AdminIcon name="ExternalLink" size={16} />
+                      <AdminIcon name="ExternalLink" size={16} className="splice-admin-button-external-icon" />
                     </a>
                   )}
                   {writable && (

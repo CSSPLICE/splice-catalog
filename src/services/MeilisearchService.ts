@@ -22,6 +22,10 @@ export class MeilisearchService {
     return this.client.index(uid);
   }
 
+  async latestIndexTask(uid: string) {
+    return (await this.client.tasks.getTasks({ indexUids: [uid], limit: 1 })).results[0];
+  }
+
   async waitForTask(taskUid: number, ignoreCode?: string) {
     const task = await this.client.tasks.waitForTask(taskUid, { timeout: 60_000, interval: 100 });
     if (task.status !== 'succeeded' && (!ignoreCode || task.error?.code !== ignoreCode)) {

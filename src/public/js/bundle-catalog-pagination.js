@@ -33,6 +33,9 @@
     navigate();
   });
   pager.render(Number(table.dataset.bundleResults));
+  for (const toggle of table.querySelectorAll('.catalog-row-actions-toggle')) {
+    window.bootstrap?.Dropdown.getOrCreateInstance(toggle, { popperConfig: { strategy: 'fixed' } });
+  }
   for (const link of table.querySelectorAll('a[data-catalog-return-link]')) {
     const url = new URL(link.href);
     url.searchParams.set('returnTo', location.pathname + location.search);

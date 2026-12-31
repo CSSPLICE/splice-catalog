@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { SearchParams } from 'meilisearch';
 import { In, MoreThan, type DataSource, type EntityManager } from 'typeorm';
 import { OntologyController } from '../controllers/OntologyController.js';
@@ -23,7 +23,10 @@ export type BundleFilters = Record<keyof typeof bundleFacetFields | 'query' | 't
 export type BundleSort = 'title:asc' | 'title:desc' | '';
 type PagedSearch = SearchParams & { page: number; hitsPerPage: number };
 const facets = ['type', ...Object.values(bundleFacetFields)];
-const maxTotalHits = 1000;
+export const bundleExportLimit = 5000;
+const maxTotalHits = bundleExportLimit + 1;
+const maxAuditDocuments = 10_000;
+const resultBatchSize = 250;
 const batchSize = 500;
 
 function keywordTerm(value: string) {
@@ -51,6 +54,12 @@ export function bundleSearchDocument(row: slc_bundle_catalog) {
   };
 }
 
+function indexedBundle(row: slc_bundle_catalog) {
+  const document = bundleSearchDocument(row);
+  const exportRevision = createHash('sha256').update(JSON.stringify(document)).digest('hex');
+  return { ...document, exportRevision };
+}
+
 function ontologyAliases(db: DataSource | EntityManager) {
   return db.getRepository(OntologyAliases).find({
     where: { is_active: true, class: { is_active: true } },
@@ -75,11 +84,11 @@ export class BundleSearch {
     const index = await this.meili.ensureIndex(uid);
     const task = await index.updateSettings({
       searchableAttributes: ['title', 'description', 'keywords', 'keyword_terms', 'author', 'features'],
-      filterableAttributes: [...facets, 'keyword_terms'],
+      filterableAttributes: [...facets, 'keyword_terms', 'id'],
       sortableAttributes: ['title', 'id'],
       rankingRules: ['sort', 'words', 'typo', 'proximity', 'attribute', 'exactness'],
       pagination: { maxTotalHits },
-      faceting: { maxValuesPerFacet: maxTotalHits },
+      faceting: { maxValuesPerFacet: 1000 },
       synonyms,
     });
     await this.meili.waitForTask(task.taskUid);
@@ -100,7 +109,7 @@ export class BundleSearch {
         for (;;) {
           const rows = await repo.find({ where: { id: MoreThan(lastId) }, order: { id: 'ASC' }, take: batchSize });
           if (!rows.length) break;
-          const task = await index.addDocuments(rows.map(bundleSearchDocument));
+          const task = await index.addDocuments(rows.map(indexedBundle));
           await this.meili.waitForTask(task.taskUid);
           lastId = rows[rows.length - 1].id;
         }
@@ -125,18 +134,18 @@ export class BundleSearch {
         const present = new Set(rows.map(({ id }) => id));
         const missing = batch.filter((id) => !present.has(id));
         if (rows.length) {
-          await this.meili.waitForTask((await index.addDocuments(rows.map(bundleSearchDocument))).taskUid);
+          await this.meili.waitForTask((await index.addDocuments(rows.map(indexedBundle))).taskUid);
         }
         if (missing.length) await this.meili.waitForTask((await index.deleteDocuments(missing)).taskUid);
       }
     });
   }
 
-  private async keywordTerms(keyword: string) {
+  private async keywordTerms(keyword: string, db: DataSource | EntityManager) {
     const term = keywordTerm(keyword);
     const [tree, aliases] = await Promise.all([
-      new OntologyController(this.db).loadOntologyTree(),
-      ontologyAliases(this.db),
+      new OntologyController(db).loadOntologyTree(),
+      ontologyAliases(db),
     ]);
     const aliasTargets = new Map(
       aliases.map(({ alias, class: ontologyClass }) => [keywordTerm(alias), keywordTerm(ontologyClass.label)]),
@@ -154,7 +163,7 @@ export class BundleSearch {
     return [...terms];
   }
 
-  private async options(filters: BundleFilters, sort: BundleSort) {
+  private async options(filters: BundleFilters, sort: BundleSort, db: DataSource | EntityManager = this.db) {
     const filter: string[] = [];
     if (filters.type) {
       filter.push(filters.type === 'unset' ? 'type IS NULL' : `type = ${JSON.stringify(filters.type.slice(5))}`);
@@ -164,7 +173,7 @@ export class BundleSearch {
       if (param !== 'keyword' && value) filter.push(`${field} = ${JSON.stringify(value)}`);
     }
     if (filters.keyword) {
-      filter.push(`keyword_terms IN ${JSON.stringify(await this.keywordTerms(filters.keyword))}`);
+      filter.push(`keyword_terms IN ${JSON.stringify(await this.keywordTerms(filters.keyword, db))}`);
     }
     return {
       filter,
@@ -186,18 +195,63 @@ export class BundleSearch {
       .search<{ id: number }, PagedSearch>(filters.query, { ...options, page, hitsPerPage });
   }
 
-  async matchingRows(filters: BundleFilters, sort: BundleSort) {
-    const options = await this.options(filters, sort);
+  async matchingIds(manager: EntityManager, filters: BundleFilters, sort: BundleSort, selection?: number[]) {
+    const options = await this.options(filters, sort, manager);
+    if (selection) options.filter.push(`id IN ${JSON.stringify(selection)}`);
     const index = this.meili.indexFor(this.uid);
-    const result = await index.search<{ id: number }, PagedSearch>(filters.query, {
-      ...options,
-      page: 1,
-      hitsPerPage: maxTotalHits,
-    });
-    if (result.totalHits >= maxTotalHits || result.hits.length !== result.totalHits) {
-      throw new CatalogScopeError('Narrow the filters to download or select all matching Bundles.', 422);
+    const before = await this.meili.latestIndexTask(this.uid);
+    const settings = await index.getSettings();
+    const stats = await index.getStats();
+    const repo = manager.getRepository(slc_bundle_catalog);
+    const count = await repo.count();
+    const changed = () => new CatalogScopeError('Bundle search is out of date. Refresh and retry after the index is synced.', 503);
+    if (settings.pagination?.maxTotalHits !== maxTotalHits || settings.distinctAttribute ||
+        stats.numberOfDocuments !== count || stats.isIndexing || before?.status !== 'succeeded') throw changed();
+    if (count > maxAuditDocuments) {
+      throw new CatalogScopeError('This catalog exceeds the 10,000-record verification limit for matching downloads.', 422);
     }
-    return this.rows(result.hits);
+
+    const ids = new Set<number>();
+    let total = 0;
+    const signal = AbortSignal.timeout(15_000);
+    for (let page = 1; ; page++) {
+      const result = await index.search<{ id: number }, PagedSearch>(filters.query, {
+        ...options, page, hitsPerPage: resultBatchSize,
+      }, { signal });
+      if (page === 1) total = result.totalHits;
+      if (total > bundleExportLimit) {
+        throw new CatalogScopeError('Narrow the filters to 5,000 matching Bundles or fewer.', 422);
+      }
+      if (result.totalHits !== total || result.processingTimeMs >= (settings.searchCutoffMs ?? 1500) ||
+          result.hits.length !== Math.min(resultBatchSize, total - ids.size)) throw changed();
+      for (const { id } of result.hits) {
+        if (!Number.isSafeInteger(id) || id < 1 || ids.has(id)) throw changed();
+        ids.add(id);
+      }
+      if (ids.size === total) break;
+    }
+    if (selection && selection.some((id) => !ids.has(id))) {
+      throw new CatalogScopeError('Selected Bundles no longer match these filters. Refresh the selection.', 409);
+    }
+
+    // Audit even non-hits: stale metadata on those documents could otherwise hide matches.
+    const audited = new Set<number>();
+    for (let offset = 0; offset < count; offset += resultBatchSize) {
+      signal.throwIfAborted();
+      const { results, total: indexedCount } = await index.getDocuments<{ id: number; exportRevision: string }>({
+        offset, limit: resultBatchSize, fields: ['id', 'exportRevision'],
+      });
+      if (indexedCount !== count || results.length !== Math.min(resultBatchSize, count - offset)) throw changed();
+      const rows = await repo.findBy({ id: In(results.map(({ id }) => id)) });
+      const revisions = new Map(rows.map((row) => [row.id, indexedBundle(row).exportRevision]));
+      for (const { id, exportRevision } of results) {
+        if (audited.has(id) || !exportRevision || revisions.get(id) !== exportRevision) throw changed();
+        audited.add(id);
+      }
+    }
+    const after = await this.meili.latestIndexTask(this.uid);
+    if (before.uid !== after?.uid || after.status !== 'succeeded' || [...ids].some((id) => !audited.has(id))) throw changed();
+    return [...ids];
   }
 
   async rows(hits: { id: number }[]) {

@@ -1,17 +1,34 @@
 <!-- Shared Content Catalog settings; pagination source: 984fdce. -->
 <div class="catalog-results-settings d-flex justify-content-between align-items-center mb-3">
-  <div id="recordCount" class="fw-semibold text-muted">
-    <% const initialTotal = typeof initialResultCount === 'number' ? initialResultCount : 0; %>
-    Showing <%= initialTotal ? (typeof firstResult === 'number' ? firstResult : 1) : 0 %>–<%= typeof lastResult === 'number' ? lastResult : initialTotal %> of <%= initialTotal %> results
+  <div class="catalog-result-summary">
+    <div id="recordCount" class="fw-semibold text-muted">
+      <% const initialTotal = typeof initialResultCount === 'number' ? initialResultCount : 0; %>
+      Showing <%= initialTotal ? (typeof firstResult === 'number' ? firstResult : 1) : 0 %>–<%= typeof lastResult === 'number' ? lastResult : initialTotal %> of <%= initialTotal %> results
+    </div>
+    <% if (typeof resultBreakdown !== 'undefined' && resultBreakdown) { %>
+      <span id="<%= resultBreakdown.id %>" class="small text-muted"><%= resultBreakdown.text %></span>
+    <% } %>
   </div>
 
-  <div>
-    <label for="itemsPerPage" class="me-2">Items per page:</label>
-    <select id="itemsPerPage" class="form-select d-inline-block w-auto">
-      <option value="10">10</option>
-      <option value="25" selected>25</option>
-      <option value="50">50</option>
-      <option value="100">100</option>
-    </select>
+  <div class="catalog-result-controls">
+    <% if (typeof resultSort !== 'undefined' && resultSort) { %>
+      <div class="catalog-result-control">
+        <label for="<%= resultSort.id %>" class="me-2">Sort by:</label>
+        <select id="<%= resultSort.id %>" class="form-select d-inline-block w-auto">
+          <% for (const [value, label] of resultSort.options) { %>
+            <option value="<%= value %>" <%= resultSort.value === value ? 'selected' : '' %>><%= label %></option>
+          <% } %>
+        </select>
+      </div>
+    <% } %>
+    <div class="catalog-result-control">
+      <label for="itemsPerPage" class="me-2">Items per page:</label>
+      <select id="itemsPerPage" class="form-select d-inline-block w-auto">
+        <option value="10">10</option>
+        <option value="25" selected>25</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+      </select>
+    </div>
   </div>
 </div>

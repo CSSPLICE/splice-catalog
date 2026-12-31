@@ -43,7 +43,7 @@ test('public Bundles can run independently of the development-only demonstration
   assert.equal(bundlesCatalogEnabled({ NODE_ENV: 'production', PUBLIC_BUNDLES_PROTOTYPE: 'true' }), false);
 });
 
-async function withBrowser(origin, run) {
+async function withBrowser(origin, run, { role } = {}) {
   const browser = chromeWS
     ? await puppeteer.connect({ browserWSEndpoint: chromeWS })
     : await puppeteer.launch({ executablePath: chrome, headless: true });
@@ -56,8 +56,12 @@ async function withBrowser(origin, run) {
       await page.setRequestInterception(true);
       page.on('request', async (request) => {
       if (new URL(request.url()).origin === origin) {
-        if (!chromeWS || origin === browserOrigin) return request.continue();
-        const response = await fetch(request.url(), { headers: request.headers(), redirect: 'manual' });
+        const requestHeaders = request.headers();
+        if (role) requestHeaders['x-prototype-fixture-role'] = role;
+        if (!chromeWS || origin === browserOrigin) return request.continue({ headers: requestHeaders });
+        const response = await fetch(request.url(), {
+          headers: requestHeaders, method: request.method(), body: request.postData(), redirect: 'manual',
+        });
         const headers = Object.fromEntries(response.headers);
         delete headers['content-encoding'];
         delete headers['content-length'];
@@ -118,6 +122,7 @@ test('Public Bundle prototype with disposable MySQL and Meilisearch', { skip: !b
   const app = express();
   app.set('views', resolve('src/views'));
   app.set('view engine', 'ejs');
+  app.use(express.json());
   app.locals.bundlesPrototypeEnabled = true;
   app.locals.bundlesCatalogEnabled = true;
   app.use(express.static(resolve('src/public')));
@@ -152,7 +157,7 @@ test('Public Bundle prototype with disposable MySQL and Meilisearch', { skip: !b
   await t.test('zero records render a public empty state and an empty export', async () => {
     const html = await (await request()).text();
     assert.match(html, /No Bundles have been added/);
-    assert.match(html, /0 catalog records and 1 demonstration entry/);
+    assert.match(html, /0 catalog records · 1 demonstration/);
     assert.match(html, /Showing 1–1 of 1 results/);
     assert.doesNotMatch(html, /id="catalogBulkDelete"/);
     assert.deepEqual(await (await request(catalog + 'download')).json(), []);
@@ -270,8 +275,11 @@ test('Public Bundle prototype with disposable MySQL and Meilisearch', { skip: !b
         page.on('request', (request) => {
           if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())) nonReads.push(request.method());
         });
-        await page.setExtraHTTPHeaders({ 'x-prototype-fixture-role': 'admin' });
         await open(`${catalog}?itemsPerPage=10`);
+        await page.waitForSelector('#catalogSelectionBar:not([hidden])');
+        assert.ok(await page.$eval('.table-striped', (table) => getComputedStyle(table).getPropertyValue('--bs-table-striped-bg')));
+        assert.ok(await page.$eval('#catalogSelectionBar', (bar) => bar.getBoundingClientRect().height < 48));
+        await shot('bundles-admin-desktop');
         const selections = await page.$$('.catalog-select-record');
         await selections[0].click();
         await selections[1].click();
@@ -298,7 +306,35 @@ test('Public Bundle prototype with disposable MySQL and Meilisearch', { skip: !b
         await page.click('#catalogClearSelection');
         assert.equal(await page.$eval('#catalogBulkDelete', (button) => button.disabled), true);
         assert.deepEqual(nonReads, []);
-      });
+
+        const first = await page.$eval('tr[data-catalog-record-id]', (row) => Number(row.dataset.catalogRecordId));
+        await page.click('.catalog-select-record');
+        await Promise.all([page.waitForNavigation(), page.click('[data-page-action="next"]')]);
+        const last = await page.$eval('tr[data-catalog-record-id]', (row) => Number(row.dataset.catalogRecordId));
+        await page.click('.catalog-select-record');
+        await text('#downloadResultsBtn', 'Download selected (2)');
+        await page.evaluate(() => {
+          const createObjectURL = URL.createObjectURL;
+          URL.createObjectURL = (blob) => {
+            window.testBundleDownload = blob.text();
+            return createObjectURL(blob);
+          };
+        });
+        const response = page.waitForResponse((response) => response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/bundlecatalog/download');
+        await page.focus('#downloadResultsBtn');
+        await page.keyboard.press('Enter');
+        const exported = await response;
+        assert.equal(exported.status(), 200);
+        assert.deepEqual(JSON.parse(exported.request().postData()).ids, [first, last]);
+        await page.waitForFunction(() => window.testBundleDownload !== undefined);
+        const records = JSON.parse(await page.evaluate(() => window.testBundleDownload));
+        assert.deepEqual(records.map(({ title }) => title), ['Fixture Section', 'Selection fixture 6']);
+        await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+        await open(`${catalog}?itemsPerPage=10`);
+        await text('#catalogSelectionSummary', '2 selected');
+        await shot('bundles-admin-mobile');
+      }, { role: 'admin' });
     },
   );
 
@@ -489,13 +525,17 @@ test(
           await shot('01-homepage');
           await Promise.all([page.waitForNavigation(), page.click('.home-stat-card[href="/bundlecatalog/"]')]);
           await text('#recordCount', `Showing 1–12 of ${provider.length + 1} results`);
-          await text('#bundleResultBreakdown', '11 catalog records and 1 demonstration entry');
+          await text('#bundleResultBreakdown', '11 catalog records · 1 demonstration');
+          assert.equal(await page.$eval('#bundleResultBreakdown', (el) => Boolean(el.closest('.catalog-results-settings'))), true);
+          const controlRows = await page.$$eval('#bundleSort, #itemsPerPage', (controls) =>
+            controls.map((el) => el.getBoundingClientRect().top));
+          assert.ok(Math.abs(controlRows[0] - controlRows[1]) < 1);
           assert.deepEqual(await page.$$eval(titleLink, (links) => links.map((link) => link.textContent)), [
             ...provider.map(({ title }) => title),
             'Data Structures in Practice (Prototype)',
           ]);
           assert.equal(
-            await page.$eval('[data-catalog-demonstration] .btn', (link) => new URL(link.href).pathname),
+            await page.$eval('[data-catalog-demonstration] .catalog-row-view', (link) => new URL(link.href).pathname),
             demo,
           );
           const download = await page.$eval('#downloadResultsBtn', (link) => link.href);
@@ -503,16 +543,25 @@ test(
           assert.equal(await page.$('#catalogBulkDelete'), null);
           assert.equal(await page.$('.catalog-select-record'), null);
           await shot('02-bundles-catalog-visitor');
+          const firstToggle = 'tr[data-catalog-record-id] .catalog-row-actions-toggle';
+          await page.focus(firstToggle);
+          await page.keyboard.press('Enter');
+          const actions = await page.$$eval('.dropdown-menu.show a', (links) => links.map((link) => link.textContent));
+          assert.deepEqual(actions, ['View', 'Download Bundle']);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.$eval(firstToggle, (button) => button.getAttribute('aria-expanded')), 'false');
         },
       );
 
       await t.test('filters, downloads, the shared page size and page navigation operate on Docker data', async () => {
         await Promise.all([page.waitForNavigation(), page.select('#itemsPerPage', '10')]);
         await text('#recordCount', 'Showing 1–10 of 12 results');
+        await text('#bundleResultBreakdown', '11 catalog records · 1 demonstration');
         await Promise.all([page.waitForNavigation(), page.click('[data-page-action="next"]')]);
         await text('#recordCount', 'Showing 11–12 of 12 results');
         assert.equal(await page.$$eval(titleLink, (links) => links.length), 2);
-        await Promise.all([page.waitForNavigation(), page.click('[data-catalog-demonstration] .btn')]);
+        await page.click('[data-catalog-demonstration] .catalog-row-actions-toggle');
+        await Promise.all([page.waitForNavigation(), page.click('[data-catalog-demonstration] .catalog-row-view')]);
         await text('h1', 'Data Structures in Practice');
         await page.goBack({ waitUntil: 'networkidle0' });
         await text('#recordCount', 'Showing 11–12 of 12 results');
@@ -532,7 +581,7 @@ test(
         await text('tbody', 'No Bundles match the current filters.');
         assert.equal(await page.$eval('#downloadResultsBtn', (button) => button.disabled), true);
         await open(`${catalog}?query=Data+Structures+in+Practice`);
-        await text('#bundleResultBreakdown', '0 catalog records and 1 demonstration entry');
+        await text('#bundleResultBreakdown', '0 catalog records · 1 demonstration');
         assert.equal(await page.$('[data-catalog-record-id]'), null);
       });
 
@@ -915,6 +964,10 @@ test(
         }));
         assert.deepEqual(layout, { pageOverflow: false, tableOverflow: true });
         await shot('07-mobile-catalog');
+        await page.$eval('.catalog-table-scroll', (table) => { table.scrollLeft = table.scrollWidth; });
+        await page.click('tr[data-catalog-record-id] .catalog-row-actions-toggle');
+        await page.waitForSelector('.dropdown-menu.show [download]', { visible: true });
+        await page.keyboard.press('Escape');
         await open(demo);
         await page.click('button[data-bundle-contents$="/queues-chapter/contents"]');
         await text('.bundle-contents-list', 'Enqueue and dequeue');

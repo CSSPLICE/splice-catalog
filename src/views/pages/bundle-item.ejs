@@ -37,7 +37,11 @@
           <% if (entry.author?.length) { %><span><%= entry.author.join(', ') %></span><% } %>
         </p>
       </div>
-      <% if (resourceURL) { %><a class="btn btn-primary" href="<%= resourceURL %>" target="_blank" rel="noopener noreferrer">Open resource <span aria-hidden="true">↗</span></a>
+      <% if (!demo) { %>
+        <div class="bundle-detail-actions d-flex flex-column gap-2">
+          <% if (resourceURL) { %><a class="btn btn-primary" href="<%= resourceURL %>" target="_blank" rel="noopener noreferrer">Open resource <span aria-hidden="true">↗</span></a><% } %>
+          <a class="btn btn-outline-primary" href="<%= downloadURL %>" download>Download Bundle</a>
+        </div>
       <% } else if (demo && children.length) { %><a class="btn btn-outline-primary" href="#bundleContentsHeading">Browse contents</a>
       <% } else if (demo && entry.reading?.length) { %><a class="btn btn-outline-primary" href="#bundleReadingHeading">Open reading</a><% } %>
     </header>

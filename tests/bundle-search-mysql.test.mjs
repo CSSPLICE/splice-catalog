@@ -27,6 +27,7 @@ test('Bundle search against disposable MySQL and Meilisearch', { skip: !enabled,
   const bundles = new BundleService(db, undefined, search);
   const index = service.indexFor(uid);
   const repo = db.getRepository(slc_bundle_catalog);
+  const matchingIds = (sort) => db.transaction('REPEATABLE READ', (manager) => search.matchingIds(manager, blank, sort));
   await db.getRepository(slc_tools_catalog).insert({
     catalog_type: 'SLCToolsCatalog',
     platform_name: 'OpenDSA',
@@ -61,7 +62,7 @@ test('Bundle search against disposable MySQL and Meilisearch', { skip: !enabled,
     assert.equal(totalHits, 11);
     assert.equal(totalPages, 2);
     assert.equal(hits.length, 10);
-    const rows = await search.matchingRows(blank, '');
+    const rows = await search.rows((await matchingIds('')).map((id) => ({ id })));
     assert.deepEqual(
       rows.map(({ persistentID }) => persistentID),
       provider.map(({ persistentID }) => persistentID),
@@ -88,12 +89,9 @@ test('Bundle search against disposable MySQL and Meilisearch', { skip: !enabled,
       [id],
     );
     assert.deepEqual(await ids({ type: 'unset', platform: options.platform_name }), []);
-    const rows = await search.matchingRows(blank, 'title:desc');
+    const ordered = await matchingIds('title:desc');
     const page = await ids({}, 'title:desc', 2, 4);
-    assert.deepEqual(
-      page,
-      rows.slice(4, 8).map((row) => row.id),
-    );
+    assert.deepEqual(page, ordered.slice(4, 8));
     assert.deepEqual((await index.getDocument(id)).features, []);
   });
 

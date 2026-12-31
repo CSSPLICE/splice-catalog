@@ -5,7 +5,7 @@ import { OntologyRelations } from '../db/entities/OntologyRelation.js';
 import type { OntologyNode } from '../utils/catalogSearch.js';
 
 export class OntologyController {
-  constructor(private readonly db = AppDataSource) {}
+  constructor(private readonly db: Pick<typeof AppDataSource, 'getRepository'> = AppDataSource) {}
 
   // Fetch ontology tiles data for parents
   async getOntologyTilesData(req: Request, res: Response) {

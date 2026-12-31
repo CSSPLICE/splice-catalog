@@ -49,6 +49,8 @@ If you are developing the catalog, you should be checking out the staging branch
 
 Browse the [project documentation](docs), [Meilisearch developer integration guide](docs/meilisearch-integration-guide.md), and [public Bundle relationship guide](docs/bundle-relationships.md).
 
+See the [catalog export guide](docs/catalog-exports.md) for Bundle downloads and round-trip behavior.
+
 ## Production
 
 For Usage Statistics migration checks, tracking acceptance tests, export contracts, and approval-gated historical imports, see [the deployment runbook](docs/usage-statistics-deployment.md). Production startup does not automatically run migrations. Confirm the server workflow with Alex before executing deployment commands.

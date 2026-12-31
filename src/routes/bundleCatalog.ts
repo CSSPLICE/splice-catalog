@@ -4,7 +4,8 @@ import { AppDataSource } from '../db/data-source.js';
 import { slc_bundle_catalog } from '../db/entities/SLCBundleCatalog.js';
 import { slc_item_catalog } from '../db/entities/SLCItemCatalog.js';
 import { BundleService } from '../services/BundleService.js';
-import { BundleSearch, bundleFacetFields, type BundleFilters, type BundleSort } from '../services/BundleSearch.js';
+import { BundleSearch, bundleExportLimit, bundleFacetFields, type BundleFilters, type BundleSort } from '../services/BundleSearch.js';
+import { exportBundleRecords } from '../services/BundleExport.js';
 import { bundleItemPath as itemPath, bundleReturnContext, readBundleTrail, returnFromBundleTrail } from '../services/bundleNavigation.js';
 import {
   demoBook,
@@ -16,6 +17,7 @@ import {
 import { safeCatalogURL } from '../utils/catalogRendering.js';
 import { CatalogScopeError, numericCatalogId } from '../utils/catalogSearch.js';
 import { parseSearchQuery } from '../utils/searchQuery.js';
+import { sendCatalogExport } from '../utils/catalogExport.js';
 
 const catalogPath = '/bundlecatalog/';
 const textParam = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, 255) : '');
@@ -162,11 +164,13 @@ export function createBundleCatalogRouter(
     const sort = sortFor(req.query);
     const requestedSize = numericCatalogId(req.query.itemsPerPage);
     const pageSize = requestedSize && [10, 25, 50, 100].includes(requestedSize) ? requestedSize : 25;
-    let page = Math.min(numericCatalogId(req.query.page) ?? 1, 101);
-    const demo = showDemo ? matchingDemo(filters) : undefined;
+    let page = Math.min(numericCatalogId(req.query.page) ?? 1, Math.ceil(bundleExportLimit / pageSize) + 1);
     const [catalogCount, facets] = await Promise.all([db.getRepository(slc_bundle_catalog).count(), search.facetChoices()]);
     let result = await search.page(filters, sort, page, pageSize);
-    const resultCount = result.totalHits + (demo ? 1 : 0);
+    const exportLimited = result.totalHits > bundleExportLimit;
+    const demo = showDemo && !exportLimited ? matchingDemo(filters) : undefined;
+    const matched = Math.min(result.totalHits, bundleExportLimit);
+    const resultCount = matched + (demo ? 1 : 0);
     const lastPage = Math.max(1, Math.ceil(resultCount / pageSize));
     if (page > lastPage) {
       page = lastPage;
@@ -184,30 +188,63 @@ export function createBundleCatalogRouter(
       title: 'Bundles Catalog',
       items,
       total: catalogCount,
-      matched: result.totalHits,
+      matched,
+      exportLimited,
       resultCount,
       page,
       pageSize,
       sort,
+      hasDemonstration: Boolean(demo),
       demonstration: page === lastPage ? demo : undefined,
       filters,
       typeChoices: choices('type', [showDemo ? demoCatalogEntry.type : '', filters.type.startsWith('type:') ? filters.type.slice(5) : '']),
       filterChoices,
       downloadURL: `${catalogPath}download${criteria}`,
       matchingURL: `${catalogPath}matches${criteria}`,
+      platformURL: (platform: string) => catalogPath + queryString({ ...filters, sort, platform }),
       keywordURL: (keyword: string) => catalogPath + queryString({ ...filters, sort, keyword }),
     });
   });
 
-  get('/download', async (req, res) => {
-    const results = await search.matchingRows(filtersFor(req.query), sortFor(req.query));
-    return res.attachment('bundles-catalog.json').json(results.map(({ id: _id, ...metadata }) => metadata));
+  function download(req: Request, res: Response, scope: { id: number } | { selection?: number[] } = {}) {
+    return sendCatalogExport(res, 'bundles-catalog.json', (write) => db.transaction('REPEATABLE READ', async (manager) => {
+      const matches = 'id' in scope ? [scope.id] :
+        await search.matchingIds(manager, filtersFor(req.query), sortFor(req.query), scope.selection);
+      for await (const record of exportBundleRecords(manager, matches)) await write(record);
+    }));
+  }
+
+  get('/download', (req, res) => download(req, res));
+  router.post('/download', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (!res.locals.user || !res.locals.isAdmin) return res.sendStatus(403);
+    const ids: unknown = req.body?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > bundleExportLimit ||
+        new Set(ids).size !== ids.length || ids.some((id) => typeof id !== 'number' || numericCatalogId(id) === null)) {
+      return res.status(400).send('Supply up to 5,000 distinct Bundle IDs.');
+    }
+    void download(req, res, { selection: ids }).catch(next);
+  });
+  get('/item/:id/download', (req, res) => {
+    const id = numericCatalogId(req.params.id);
+    if (id === null) return Promise.resolve(res.status(404).send('Bundle not found.'));
+    return download(req, res, { id });
   });
 
   get('/matches', async (req, res) => {
     if (!res.locals.user || !res.locals.isAdmin) return res.sendStatus(403);
-    const rows = await search.matchingRows(filtersFor(req.query), sortFor(req.query));
-    return res.json(rows.map(({ id, title }) => ({ id, title })));
+    const matches = await db.transaction('REPEATABLE READ', async (manager) => {
+      const ids = await search.matchingIds(manager, filtersFor(req.query), sortFor(req.query));
+      const titles = new Map<number, string>();
+      for (let offset = 0; offset < ids.length; offset += 250) {
+        const rows = await manager.getRepository(slc_bundle_catalog).find({
+          where: { id: In(ids.slice(offset, offset + 250)) }, select: { id: true, title: true },
+        });
+        for (const { id, title } of rows) titles.set(id, title.slice(0, 160));
+      }
+      return ids.map((id) => ({ id, title: titles.get(id) }));
+    });
+    return res.json(matches);
   });
 
   function sortFor(query: Request['query']): BundleSort {
@@ -215,7 +252,8 @@ export function createBundleCatalogRouter(
   }
 
   router.use((error: unknown, req: Request, res: Response, next: import('express').NextFunction) => {
-    if (!['/', '/download', '/matches'].includes(req.path)) return next(error);
+    if (res.headersSent || res.destroyed ||
+        (!['/', '/download', '/matches'].includes(req.path) && !/^\/item\/[^/]+\/download\/?$/.test(req.path))) return next(error);
     if (error instanceof CatalogScopeError) return res.status(error.status).send(error.message);
     console.error('Bundle search request failed:', error);
     return res.status(503).send('Bundle search is temporarily unavailable. Retry this URL to keep your filters.');
@@ -243,6 +281,7 @@ export function createBundleCatalogRouter(
       children,
       parents: appearsIn.map(({ id: parentId, title, type }) => ({ href: itemPath(parentId), title, type })),
       resourceURL: safeCatalogURL(bundle.url),
+      downloadURL: `${itemPath(id)}/download`,
       licenseURL: safeCatalogURL(bundle.license),
       catalogURL: catalogBack(req.query.returnTo),
       demo: false,

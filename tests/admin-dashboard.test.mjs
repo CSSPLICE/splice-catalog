@@ -9,6 +9,7 @@ import puppeteer from 'puppeteer';
 
 const root = resolve('.');
 const chrome = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chromeWS = process.env.ADMIN_DASHBOARD_BROWSER_WS;
 
 test(
   'SPLICE dashboard authorization, aggregates, navigation, responsive layout and keyboard controls',
@@ -81,6 +82,7 @@ test(
         },
       });
       await t.test('data handler rejects anonymous and non-admin OIDC sessions without count queries', async () => {
+        const { dashboardHandler } = await import('../src/admin-panel/dashboard-data.ts');
         for (const [identity, status] of [
           [oidc(false), 401],
           [oidc(true), 403],
@@ -90,6 +92,9 @@ test(
           assert.equal(await api.dashboard({ oidc: identity }, res), null);
           assert.equal(res.statusCode, status);
           assert.equal(res.headers['Cache-Control'], 'no-store');
+          const fixture = response();
+          assert.equal(await dashboardHandler({ oidc: identity }, fixture, true), null);
+          assert.equal(fixture.statusCode, status);
         }
         assert.deepEqual(calls, []);
       });
@@ -192,13 +197,26 @@ test(
         assert.equal(res.status, 200);
         assert.equal(res.headers.get('cache-control'), 'no-store');
         assert.deepEqual(await res.json(), { counts: values });
+        const { dashboardHandler } = await import('../src/admin-panel/dashboard-data.ts');
+        assert.deepEqual(await dashboardHandler({ oidc: authenticated }, response(), true), { counts: values, bundleWrites: true });
       });
-      browser = await puppeteer.launch({ executablePath: chrome, headless: true });
+      browser = chromeWS
+        ? await puppeteer.connect({ browserWSEndpoint: chromeWS })
+        : await puppeteer.launch({ executablePath: chrome, headless: true });
       const page = await browser.newPage(),
         errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.setRequestInterception(true);
-      page.on('request', (req) => (req.url().startsWith(base) ? req.continue() : req.abort()));
+      const forward = async (req) => {
+        if (new URL(req.url()).origin !== base) return req.abort();
+        if (!chromeWS) return req.continue();
+        const result = await fetch(req.url(), { headers: req.headers(), redirect: 'manual' });
+        const headers = Object.fromEntries(result.headers);
+        delete headers['content-encoding'];
+        delete headers['content-length'];
+        return req.respond({ status: result.status, headers, body: Buffer.from(await result.arrayBuffer()) });
+      };
+      page.on('request', forward);
       const open = async () => {
         await page.goto(base + '/admin', { waitUntil: 'networkidle0' });
         await page.waitForSelector('.splice-admin-catalog-card');
@@ -227,6 +245,9 @@ test(
           '/admin/usage-statistics',
           '/admin/resources/ItemClassification',
         ]);
+        assert.match(await page.$eval('.splice-admin-catalog-card:last-child .splice-admin-card-meta', (el) => el.textContent),
+          /Browse \/ Edit \/ Delete \(unavailable\)/);
+        assert.equal(await page.$('.splice-admin-catalog-card:last-child [aria-label^="Create new"]'), null);
         const sidebarLinks = await page.$$eval('.splice-admin-navigation a', (links) =>
           links.map((a) => [a.textContent.trim(), a.getAttribute('href')]),
         );
@@ -259,6 +280,7 @@ test(
           return {
             mainTop: main.getBoundingClientRect().top,
             heroTop: hero.getBoundingClientRect().top,
+            heroHeight: hero.getBoundingClientRect().height,
             brandTop: brand.getBoundingClientRect().top,
             titleSize: parseFloat(getComputedStyle(document.querySelector('.splice-admin-hero h1')).fontSize),
           };
@@ -267,6 +289,7 @@ test(
         assert.equal(placement.heroTop, 28, 'only the dashboard inset remains above the hero');
         assert.ok(Math.abs(placement.heroTop - placement.brandTop) <= 4, 'hero aligns with the logo');
         assert.ok(placement.titleSize > 40, 'desktop title uses the larger reference proportions');
+        assert.ok(placement.heroHeight < 176, 'desktop hero leaves room for catalog cards');
         assert.doesNotMatch(
           await page.$eval('.splice-admin-dashboard', (el) => el.textContent),
           /Recent Activity|System Status|User Management|activity log/,
@@ -290,12 +313,7 @@ test(
           '14 records',
         ]);
         failures.clear();
-        const failApi = (req) =>
-          req.url().endsWith('/api/dashboard')
-            ? req.abort()
-            : req.url().startsWith(base)
-              ? req.continue()
-              : req.abort();
+        const failApi = (req) => req.url().endsWith('/api/dashboard') ? req.abort() : forward(req);
         page.removeAllListeners('request');
         page.on('request', failApi);
         await open();
@@ -306,13 +324,13 @@ test(
           'Unavailable',
         ]);
         page.removeAllListeners('request');
-        page.on('request', (req) => (req.url().startsWith(base) ? req.continue() : req.abort()));
+        page.on('request', forward);
       });
       await t.test('responsive columns, native mobile sidebar and screenshots at five widths', async () => {
         if (process.env.ADMIN_DASHBOARD_SCREENSHOT_DIR)
           await mkdir(process.env.ADMIN_DASHBOARD_SCREENSHOT_DIR, { recursive: true });
         for (const [width, columns, tools] of [
-          [1440, 3, 2],
+          [1440, 2, 2],
           [1024, 2, 2],
           [768, 2, 2],
           [390, 1, 1],
@@ -329,6 +347,13 @@ test(
               document.querySelector('[data-css="app-content"]').scrollWidth >
               document.querySelector('[data-css="app-content"]').clientWidth,
             image: getComputedStyle(document.querySelector('.splice-admin-hero')).backgroundImage,
+            cardBoxes: [...document.querySelectorAll('.splice-admin-catalog-card')].map((card) => {
+              const { top, width, height } = card.getBoundingClientRect();
+              const buttons = card.querySelector('.splice-admin-card-actions').getBoundingClientRect();
+              return { top, width, height, actionsOffset: buttons.top - top };
+            }),
+            toolsGap: document.querySelector('.splice-admin-quick-tools').getBoundingClientRect().top -
+              document.querySelector('.splice-admin-catalog-grid').getBoundingClientRect().bottom,
           }));
           if (width >= 1324)
             assert.equal(await page.$eval('[data-css="sidebar"]', (el) => el.getBoundingClientRect().width), 256);
@@ -336,6 +361,16 @@ test(
           assert.equal(layout.tools, tools, `tool columns at ${width}`);
           assert.equal(layout.overflow, false, `no horizontal overflow at ${width}`);
           assert.match(layout.image, /splice1.jpg/);
+          assert.ok(layout.toolsGap > 0 && layout.toolsGap <= 20);
+          if (columns === 2) {
+            assert.equal(new Set(layout.cardBoxes.map(({ top }) => top)).size, 2);
+            for (const box of layout.cardBoxes) {
+              assert.ok(Math.abs(box.width - layout.cardBoxes[0].width) < 1);
+              assert.ok(Math.abs(box.height - layout.cardBoxes[0].height) < 1);
+              assert.ok(Math.abs(box.actionsOffset - layout.cardBoxes[0].actionsOffset) < 1,
+                `aligned actions at ${width}: ${JSON.stringify(layout.cardBoxes)}`);
+            }
+          }
           if (process.env.ADMIN_DASHBOARD_SCREENSHOT_DIR) {
             // AdminJS scrolls the content pane, so expand the viewport to capture the complete dashboard.
             const height = await page.$eval('[data-css="app-content"]', (el) => el.scrollHeight);

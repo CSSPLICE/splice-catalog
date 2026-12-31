@@ -10,9 +10,7 @@
   <% const rows = items.map(item => ({ item, detailURL: `/bundlecatalog/item/${item.id}`, isDemo: false })); %>
   <% if (demonstration) rows.push({ item: demonstration, detailURL: demonstration.href, isDemo: true }); %>
   <main class="container catalog-layout d-block">
-    <div class="bundle-catalog-heading">
-      <h1>Bundles Catalog</h1>
-    </div>
+    <h1 class="h2 mb-3">Bundles Catalog</h1>
 
     <%- include('../partials/bundle-filters') %>
     <div class="catalog-results-toolbar mb-3">
@@ -21,33 +19,35 @@
         Filters<%= filterCount ? ` (${filterCount})` : '' %>
       </button>
       <% if (matched) { %>
-        <a id="downloadResultsBtn" href="<%= downloadURL %>" class="btn btn-primary" download>Download results (<%= matched %>)</a>
+        <a id="downloadResultsBtn" <% if (!exportLimited) { %>href="<%= downloadURL %>"<% } else { %>aria-disabled="true"<% } %> class="btn btn-primary<%= exportLimited ? ' disabled' : '' %>" download>Download results (<%= matched %><%= exportLimited ? '+' : '' %>)</a>
       <% } else { %>
         <button id="downloadResultsBtn" type="button" class="btn btn-primary" disabled>Download results (0)</button>
       <% } %>
       <% if (admin) { %><%- include('../partials/catalog-delete-button') %><% } %>
     </div>
-    <%- include('../partials/catalog-results-settings', { initialResultCount: resultCount, firstResult: (page - 1) * pageSize + 1, lastResult: (page - 1) * pageSize + rows.length }) %>
-    <div class="mb-3">
-      <label for="bundleSort" class="me-2">Sort by:</label>
-      <select id="bundleSort" class="form-select d-inline-block w-auto">
-        <option value="">Catalog order or relevance</option>
-        <option value="title:asc" <%= sort === 'title:asc' ? 'selected' : '' %>>Title A–Z</option>
-        <option value="title:desc" <%= sort === 'title:desc' ? 'selected' : '' %>>Title Z–A</option>
-      </select>
-    </div>
-    <% if (demonstration) { %>
-      <p id="bundleResultBreakdown" class="small text-muted"><%= matched %> catalog <%= matched === 1 ? 'record' : 'records' %> and 1 demonstration entry. Exports and selection include catalog records only.</p>
-      <% if (!total) { %><p class="text-muted"><%= emptyMessage %></p><% } %>
-    <% } %>
+    <% if (exportLimited) { %><p class="text-muted">Showing the first <%= matched %> records. Narrow the filters to download or select all matches.</p><% } %>
+    <%- include('../partials/catalog-results-settings', {
+      initialResultCount: resultCount,
+      firstResult: (page - 1) * pageSize + 1,
+      lastResult: (page - 1) * pageSize + rows.length,
+      resultSort: { id: 'bundleSort', value: sort, options: [
+        ['', filters.query ? 'Relevance' : 'Catalog order'], ['title:asc', 'Title A–Z'], ['title:desc', 'Title Z–A'],
+      ] },
+      resultBreakdown: hasDemonstration ? {
+        id: 'bundleResultBreakdown', text: `${matched} catalog ${matched === 1 ? 'record' : 'records'} · 1 demonstration`,
+      } : null,
+    }) %>
+    <% if (!total && demonstration) { %><p class="text-muted"><%= emptyMessage %></p><% } %>
     <% if (admin && matched) { %>
-      <section id="catalogSelectionBar" class="catalog-delete-selection mb-3" aria-label="Bundle selection" data-matches-url="<%= matchingURL %>" data-matched="<%= matched %>" hidden>
+      <section id="catalogSelectionBar" class="catalog-delete-selection bundle-selection mb-2" aria-label="Bundle selection" data-matches-url="<%= matchingURL %>" data-download-url="<%= downloadURL %>" data-export-limited="<%= exportLimited %>" data-matched="<%= matched %>" hidden>
+        <% if (!exportLimited) { %>
         <label class="catalog-select-matching-label">
-          <input type="checkbox" id="catalogSelectMatching" class="form-check-input">
+          <input type="checkbox" id="catalogSelectMatching" class="form-check-input" aria-describedby="catalogSelectionSummary">
           Select all <%= matched %> matching records
         </label>
+        <% } %>
         <span id="catalogSelectionSummary" role="status" aria-live="polite"></span>
-        <button type="button" id="catalogClearSelection" class="btn btn-outline-secondary" disabled>Clear selection</button>
+        <button type="button" id="catalogClearSelection" class="btn btn-sm btn-outline-secondary" disabled>Clear selection</button>
       </section>
     <% } %>
 
@@ -62,7 +62,7 @@
             <th scope="col">Description</th>
             <th scope="col">Platform</th>
             <th scope="col">Keywords</th>
-            <th scope="col"><span class="visually-hidden">Navigation</span></th>
+            <th scope="col" class="catalog-row-actions"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody class="table-group-divider">
@@ -77,12 +77,17 @@
               </th>
               <td class="bundle-type-cell"><% if (item.type?.trim()) { %><%= item.type %><% } else { %><span aria-label="Type not provided">—</span><% } %></td>
               <td class="bundle-description-cell"><%= item.description?.trim() || '—' %></td>
-              <td><%= item.platform_name %></td>
+              <td><a href="<%= platformURL(item.platform_name) %>"><%= item.platform_name %></a></td>
               <td class="bundle-keywords-cell">
                 <% (item.keywords || []).forEach((keyword, index) => { %><%= index ? ', ' : '' %><a href="<%= keywordURL(keyword) %>"><%= keyword %></a><% }); %>
                 <% if (!item.keywords?.length) { %>—<% } %>
               </td>
-              <td><a class="btn btn-sm btn-outline-primary" href="<%= detailURL %>" data-catalog-return-link aria-label="View <%= item.title %>">View</a></td>
+              <td class="catalog-row-actions">
+                <%- include('../partials/catalog-row-actions', {
+                  item, actionId: `bundle-row-actions-${index}`, catalogViewURL: detailURL,
+                  catalogDownloadURL: isDemo ? null : `${detailURL}/download`,
+                }) %>
+              </td>
             </tr>
           <% }); %>
         </tbody>
